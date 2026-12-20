@@ -29,6 +29,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+from director import create_plan
+from director_api import DirectorAPIError
 from hardware import hardware_info
 from job_queue import JobQueue
 from long_shot import action_windows, window_plan, progressive_prompt
@@ -40,7 +42,7 @@ DATA = ROOT / "data"
 UPLOADS = DATA / "uploads"
 RECORDS = DATA / "records"
 OUTPUTS = ROOT / "outputs"
-APP_VERSION = "1.0.0-rc.1"
+APP_VERSION = "1.0.0-rc.1+director"
 APP_PORT = int(os.environ.get("LUMINA_PORT", "8191"))
 if not 1 <= APP_PORT <= 65535:
     raise ValueError("LUMINA_PORT must be between 1 and 65535.")
@@ -1251,6 +1253,29 @@ class LocalHandler(BaseHTTPRequestHandler):
         host = self.headers["Host"]
         origin = self.headers.get("Origin")
         expected_origin = f"http://{host}"
+        if self.path == "/api/director":
+            if not origin or origin != expected_origin:
+                self.json_reply(403, {"message": "请在本机流光工坊内使用 AI 导演。"})
+                return
+            if self.headers.get_content_type() != "application/json":
+                self.json_reply(415, {"message": "请使用 JSON 请求。"})
+                return
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 128 * 1024:
+                    self.json_reply(413, {"message": "导演请求体积不合适，请缩短故事。"})
+                    return
+                data = json.loads(self.rfile.read(size))
+            except (ValueError, RecursionError):
+                self.json_reply(400, {"message": "导演请求格式无效。"})
+                return
+            try:
+                plan = create_plan(data, LONG_PARAGRAPHS["draft"])
+            except DirectorAPIError as exc:
+                self.json_reply(exc.status, {"message": str(exc)})
+                return
+            self.json_reply(200, plan)
+            return
         control = re.fullmatch(r"/api/engine/(start|stop|restart|exit)", self.path)
         if control:
             if not self.can_control_engine() or origin != expected_origin:

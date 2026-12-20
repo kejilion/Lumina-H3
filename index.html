@@ -232,7 +232,7 @@
       background: var(--control);
     }
 
-    .nav a {
+    .nav :is(a,button) {
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -2021,7 +2021,7 @@
       .brand-sub { display: none; }
       .brand-name { font-size: 14.5px; }
       .brand-mark { width: 28px; height: 28px; border-radius: 8px; }
-      .nav a { padding: 5px 11px; font-size: 12px; }
+      .nav :is(a,button) { padding: 5px 11px; font-size: 12px; }
       .engine-pill { max-width: 118px; padding: 5px 8px; font-size: 11px; }
       .icon-btn { width: 30px; height: 30px; }
 
@@ -2057,6 +2057,90 @@
       .primary:not([data-action="cancel"]) .send-label { display: none; }
       .primary { min-width: 42px; padding: 0 12px; }
     }
+    /* AI director */
+    #director-open { border: 0; background: transparent; cursor: pointer; color: var(--accent); }
+    #director-open:hover { background: var(--accent-soft); }
+    #director {
+      width: min(1090px, 96vw); max-width: none; max-height: 94dvh; padding: 0;
+      border: 1px solid var(--line-strong); border-radius: var(--radius-xl); color: var(--text);
+      background: var(--surface); box-shadow: var(--shadow-card); font-size: 14px; line-height: 1.55;
+    }
+    body:has(#director[open]) { overflow: hidden; }
+    #director::backdrop { background: rgba(4, 5, 9, .65); backdrop-filter: blur(7px); }
+    .dir-bar, .dir-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .dir-bar { padding: 15px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
+    .dir-bar h2 { display: inline; font-size: 20px; margin: 0 15px 0 0; letter-spacing: -.03em; }
+    .dir-bar span, #dir-config summary span { font-size: 12px; color: var(--muted); font-weight: 400; }
+    .dir-layout { display: grid; grid-template-columns: 40% 60%; }
+    #dir-form, .dir-page { min-width: 0; padding: 22px 26px; overflow: auto; max-height: calc(94dvh - 70px); }
+    #dir-inputs { min-width: 0; border: 0; margin: 0; padding: 0; }
+    #director label, #director summary { font-size: 13px; font-weight: 600; }
+    #director :is(input:not([type=checkbox]), textarea, select) {
+      display: block; width: 100%; min-width: 0; padding: 8px 11px; font-size: 14px; font-weight: 400;
+      margin-top: 6px; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 9px;
+    }
+    #director textarea { line-height: 1.65; resize: vertical; }
+    #director textarea:focus, #director input:focus { outline: 1px solid var(--accent-border); }
+    #director button, #director summary, #director select { cursor: pointer; }
+    #director button:disabled { opacity: .55; cursor: wait; }
+    .dir-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 14px; margin-top: 12px; }
+    .dir-link { border: 0; color: var(--accent); padding: 3px 0; background: none; font-size: 13px; }
+    .dir-link:hover { text-decoration: underline; }
+    #dir-config { margin-top: 14px; border-block: 1px solid var(--line); padding: 13px 0; }
+    #dir-config summary span { margin-left: 6px; }
+    #dir-config summary { color: var(--accent-strong); }
+    #dir-config > label { display: block; margin-top: 12px; }
+    #dir-config .dir-check { display: inline-flex; align-items: center; gap: 5px; margin-right: 8px; font-weight: 400; font-size: 12px; }
+    #dir-remember { margin: 0; accent-color: var(--accent); }
+    #dir-clear { font-size: 12px; }
+    .dir-gold {
+      border: 0; border-radius: 10px; font-weight: 700; padding: 11px 16px; width: 100%;
+      background: linear-gradient(125deg,var(--accent-strong),var(--accent)); color: var(--ink-on-accent);
+    }
+    .dir-gold:hover { filter: brightness(1.07); }
+    #director .dir-note, #dir-state { color: var(--text-secondary); font-size: 12px; line-height: 1.65; margin: 10px 0; overflow-wrap: anywhere; }
+    #dir-state:empty { margin: 0; }
+    #dir-state[data-error=true] { color: var(--danger); }
+    .dir-page {
+      padding: 26px 32px; border-left: 1px solid var(--line);
+      background: radial-gradient(ellipse at 80% 0,var(--bg-glow-1),transparent 65%),var(--bg);
+      overflow-wrap: anywhere; overscroll-behavior: contain;
+    }
+    .dir-kicker { color: var(--accent); font: 600 12px var(--font-mono); letter-spacing: .09em; }
+    .dir-page h3 { margin: 9px 0 13px; font-size: 26px; line-height: 1.35; letter-spacing: -.03em; }
+    .dir-page h4 { margin: 17px 0 4px; color: var(--accent); font-size: 12px; }
+    .dir-page p { white-space: pre-wrap; line-height: 1.8; color: var(--text-secondary); margin: 0 0 13px; }
+    #dir-guide { padding: 16px 5px; max-width: 590px; margin: 0 auto; }
+    #dir-guide ol { list-style: none; counter-reset: frame; padding: 0; margin: 24px 0 0; }
+    #dir-guide li { position: relative; padding: 17px 0 17px 48px; border-top: 1px solid var(--line); color: var(--text-secondary); line-height: 1.7; }
+    #dir-guide li::before { counter-increment: frame; content: counter(frame, decimal-leading-zero); position: absolute; left: 0; font: 500 20px var(--font-mono); color: var(--accent-dim); }
+    #dir-guide strong { display: block; margin-bottom: 4px; color: var(--text); font-size: 15px; }
+    .dir-tabs, #dir-shots { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0; }
+    #director :is(.dir-tabs,#dir-shots) button {
+      border: 1px solid var(--line); background: var(--control); color: var(--text-secondary);
+      border-radius: 9px; padding: 7px 12px; font-size: 13px;
+    }
+    #director :is(.dir-tabs,#dir-shots) [aria-pressed=true] { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-strong); }
+    #director #dir-prompt { font: 13px/1.65 var(--font-mono); }
+    #director .dir-warn { color: var(--warning); }
+    @media (max-width: 810px) {
+      .dir-layout { display: block; }
+      #dir-form, .dir-page { padding: 18px; max-height: none; overflow: visible; }
+      .dir-page { border: 0; border-top: 1px solid var(--line); scroll-margin-top: 60px; }
+      .dir-bar { padding: 12px 18px; position: sticky; top: 0; z-index: 2; }
+      #dir-guide { padding: 0; }
+      .dir-page h3 { font-size: 22px; }
+      .dir-bar span { display: none; }
+    }
+    @media (max-width: 615px) {
+      .top-inner { grid-template-columns: auto 1fr auto; gap: 4px; }
+      .nav { justify-self: center; gap: 1px; padding: 2px; }
+      .nav :is(a,button) { padding-inline: 7px; }
+      .nav .ico, .brand-text, .brand-name, .engine-pill span, #engine-caret { display: none; }
+      .top-right { gap: 5px; }
+      .engine-pill { width: 26px; height: 26px; justify-content: center; }
+      .brand { padding: 0; gap: 0; }
+    }
   </style>
 </head>
 <body>
@@ -2077,6 +2161,10 @@
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
           <span>创作台</span>
         </a>
+        <button type="button" id="director-open" aria-haspopup="dialog" aria-controls="director">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 11 2 6l17-4 1 5zM7 5l4 4m3-6 4 4M8 11l-2 4m9-4-2 4"/></svg>
+          AI 导演
+        </button>
         <a href="/records" id="records-tab">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M17 9h4M3 15h4M17 15h4"/></svg>
           <span>作品库</span>
@@ -2086,7 +2174,7 @@
 
       <div class="top-right">
         <div class="engine-control" id="engine-control">
-          <button class="engine-pill" id="engine-toggle" type="button" aria-expanded="false" aria-controls="engine-menu" disabled>
+          <button class="engine-pill" id="engine-toggle" aria-label="本地引擎菜单" type="button" aria-expanded="false" aria-controls="engine-menu" disabled>
             <span id="engine" aria-live="polite">本地引擎启动中</span>
             <svg class="ico" id="engine-caret" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="m6 9 6 6 6-6"/></svg>
           </button>
@@ -2112,6 +2200,89 @@
       </div>
     </div>
   </header>
+
+  <dialog id="director" aria-labelledby="director-title">
+    <header class="dir-bar">
+      <div><h2 id="director-title">AI 导演</h2><span>剧本创作 · 分镜设计 · H3 提示词</span></div>
+      <button type="button" class="icon-btn" id="dir-close" aria-label="关闭 AI 导演">✕</button>
+    </header>
+    <div class="dir-layout">
+      <form id="dir-form" autocomplete="off">
+        <fieldset id="dir-inputs">
+          <div class="dir-line">
+            <label for="dir-brief">故事构想或已有剧本</label>
+            <button type="button" class="dir-link" id="dir-example">填入示例</button>
+          </div>
+          <textarea id="dir-brief" rows="5" required maxlength="12000" placeholder="谁在什么地方，遇到了什么事？写下转折、画面风格和想保留的台词。"></textarea>
+          <div class="dir-grid">
+            <label>镜头安排<select id="dir-mode"><option value="auto">自动拆分镜头</option><option value="single">一镜到底</option></select></label>
+            <label>目标总时长（秒）<input id="dir-seconds" type="number" value="30" min="2" max="600" required></label>
+            <label>画面比例<select id="dir-aspect"><option value="16:9">横屏 · 16:9</option><option value="9:16">竖屏 · 9:16</option><option value="1:1">方形 · 1:1</option></select></label>
+            <label>声音<select id="dir-sound"><option value="on">带声音</option><option value="off">静音</option></select></label>
+          </div>
+          <p class="dir-note" id="dir-limits">总长 2–600 秒，最多 12 镜，每镜 2–120 秒。</p>
+          <details id="dir-config" open>
+            <summary>大模型设置 <span>Chat Completions 兼容接口</span></summary>
+            <label>API 地址（Base URL）<input id="dir-url" type="url" required autocomplete="off" maxlength="2048" placeholder="https://api.openai.com/v1" spellcheck="false"></label>
+            <div class="dir-grid">
+              <label>模型 ID<input id="dir-model" required maxlength="256" placeholder="服务商的模型名" spellcheck="false" autocomplete="off"></label>
+              <label>API Key<input id="dir-key" type="password" maxlength="4096" placeholder="仅本机可留空" autocomplete="off"></label>
+            </div>
+            <label class="dir-check"><input id="dir-remember" type="checkbox"> 记住地址和模型名，Key 仅本页有效</label>
+            <button type="button" class="dir-link" id="dir-clear">清除接口设置</button>
+          </details>
+        </fieldset>
+        <p class="dir-note" id="dir-disclosure">生成时，故事、参数和内置规范将发送给你选择的服务，可能产生 API 费用。不会发送作品库和素材。</p>
+        <button type="submit" id="dir-run" class="dir-gold">生成剧本与分镜</button>
+        <p id="dir-state" role="status" aria-live="polite"></p>
+      </form>
+      <section class="dir-page" id="dir-page" aria-label="导演工作稿">
+        <div id="dir-guide">
+          <div class="dir-kicker">H3 &nbsp; / &nbsp; 创作规范</div>
+          <h3>从一个选择，拍出一场戏</h3>
+          <p>写下故事，AI 导演会用这套规范生成可编辑的剧本、逐镜拍法和文生视频提示词。你可以先写剧本，稍后再安装本地视频模型。</p>
+          <ol>
+            <li><strong>用动作写转折</strong>让角色作出一个看得见的选择。比如关灯前停住手，观众就知道她改变了主意。</li>
+            <li><strong>让镜头跟着人物走</strong>记住服装、光向、手中物和视线。16 秒起按画幅分窗，每段从上个动作的落点接着拍。</li>
+            <li><strong>让声音落到动作上</strong>区分说话人、单次音效、环境底声和配乐。敲门只写在敲门那一刻。</li>
+            <li><strong>剪在一起，再看一遍</strong>原速复核穿帮、重演、口型和声音。请没读剧本的人复述转折，确认戏能看懂。</li>
+          </ol>
+        </div>
+        <div id="dir-result" hidden>
+          <div class="dir-line">
+            <span class="dir-kicker" id="dir-meta"></span>
+            <button type="button" id="dir-export" class="dir-link">导出全稿 TXT</button>
+          </div>
+          <h3 id="dir-name"></h3>
+          <p class="dir-warn" id="dir-warning" hidden></p>
+          <div class="dir-tabs">
+            <button type="button" id="dir-script-tab" aria-pressed="true">剧本与衔接</button>
+            <button type="button" id="dir-shots-tab" aria-pressed="false">分镜与提示词</button>
+          </div>
+          <div id="dir-script-pane">
+            <textarea id="dir-script" aria-label="可编辑的剧本" rows="8" maxlength="20000"></textarea>
+            <button type="button" class="dir-link" id="dir-revise">将修改稿放回故事框</button>
+            <h4>人物与场景连续性</h4><p id="dir-continuity"></p>
+            <h4>看片验收</h4><p id="dir-review"></p>
+          </div>
+          <div id="dir-shots-pane" hidden>
+            <div id="dir-shots" aria-label="选择分镜"></div>
+            <h4>画面与动作</h4><p id="dir-action"></p>
+            <h4>景别与运镜</h4><p id="dir-camera"></p>
+            <h4>对白与声音</h4><p id="dir-audio"></p>
+            <div class="dir-line">
+              <label for="dir-prompt">H3 提示词</label>
+              <button type="button" class="dir-link" id="dir-copy">复制提示词</button>
+            </div>
+            <textarea id="dir-prompt" rows="6" maxlength="12000" spellcheck="false"></textarea>
+            <p id="dir-render-note" class="dir-note"></p>
+            <button type="button" id="dir-apply" class="dir-gold">填入创作台</button>
+          </div>
+          <p class="dir-note">工作稿仅保留在本页。关闭面板可继续编辑，刷新前请先导出。</p>
+        </div>
+      </section>
+    </div>
+  </dialog>
 
   <main>
     <div id="compose-page" class="workspace">
@@ -5862,6 +6033,210 @@
         updateButton();
       }
     });
+
+    (()=>{
+      const el = name => select("dir-" + name);
+      const dialog = select("director");
+      const config = el("config");
+      const storageKey = "lumina.director.provider.v1";
+      let plan, current = 0;
+      const status = (message, error = false) => {
+        el("state").textContent = message;
+        el("state").dataset.error = String(error);
+      };
+      // Only persist the opted-in provider URL and model ID. Never serialize the form.
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey));
+        if (saved?.url && saved?.model) {
+          el("url").value = saved.url;
+          el("model").value = saved.model;
+          el("remember").checked = true;
+        }
+      } catch {}
+      function forget() {
+        try { localStorage.removeItem(storageKey); } catch {}
+      }
+      el("remember").onchange = () => { if (!el("remember").checked) forget(); };
+      el("url").oninput = () => {
+        if (el("key").value) {
+          el("key").value = "";
+          status("接口地址已变更，请为新地址重新输入 Key。");
+        }
+      };
+      el("clear").onclick = () => {
+        forget();
+        for (const id of ["url", "model", "key"]) el(id).value = "";
+        el("remember").checked = false;
+        status("已清除接口设置。");
+        el("url").focus();
+      };
+      select("director-open").onclick = () => dialog.showModal();
+      el("close").onclick = () => dialog.close();
+      dialog.addEventListener("paste", event => event.stopPropagation());
+      el("form").addEventListener("invalid", event => {
+        if (config.contains(event.target)) config.open = true;
+      }, true);
+      el("example").onclick = () => {
+        if (el("brief").value && !confirm("用示例替换当前故事构想？")) return;
+        el("brief").value = "雨夜，小面馆打烊。店主刚把最后一把椅子倒扣在桌上，伸手要关灯时听到门外两声轻敲。她收回手，说“进来吧，锅还热着。”然后把那把椅子重新摆好。写实电影风格，让观众从手的停顿看出她改变了主意。";
+        el("brief").focus();
+      };
+      el("mode").onchange = () => {
+        const single = el("mode").value === "single";
+        el("seconds").max = single ? "120" : "600";
+        el("limits").textContent = single ? "单镜 2–120 秒。16 秒起自动分窗。" : "总长 2–600 秒，最多 12 镜，每镜 2–120 秒。";
+      };
+      function switchPane(shots) {
+        el("script-pane").hidden = shots;
+        el("shots-pane").hidden = !shots;
+        el("script-tab").setAttribute("aria-pressed", String(!shots));
+        el("shots-tab").setAttribute("aria-pressed", String(shots));
+        el("page").scrollTop = 0;
+      }
+      el("script-tab").onclick = () => switchPane(false);
+      el("shots-tab").onclick = () => switchPane(true);
+      el("revise").onclick = () => {
+        if (el("inputs").disabled) return;
+        if (plan.script.length > el("brief").maxLength) return alert("剧本超过 12000 字，请分场放入故事框。");
+        if (el("brief").value && !confirm("用当前剧本替换故事框的文字？请在修改后手动点生成。")) return;
+        el("brief").value = plan.script;
+        el("brief").focus();
+      };
+      el("script").oninput = () => { plan.script = el("script").value; };
+      el("prompt").oninput = () => { plan.shots[current].prompt = el("prompt").value; };
+      el("copy").onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(el("prompt").value);
+          el("copy").textContent = "已复制";
+          setTimeout(() => { el("copy").textContent = "复制提示词"; }, 1800);
+        } catch { el("prompt").focus(); el("prompt").select(); }
+      };
+      function chooseShot(index) {
+        current = index;
+        const shot = plan.shots[index];
+        Array.from(el("shots").children).forEach((button, n) => button.setAttribute("aria-pressed", String(n === index)));
+        el("action").textContent = shot.action;
+        el("camera").textContent = shot.camera;
+        el("audio").textContent = shot.sound;
+        el("prompt").value = shot.prompt;
+        const group = shot.seconds > 15 ? "long" : "short";
+        const hint = shot.seconds > 15 ? "建议动作正文分 " + shot.paragraphs + " 段。 " : "";
+        el("render-note").textContent = hint + "文生视频 · 对白短片 · " + plan.aspect + " · 需要 " + group +
+          (plan.audio ? " audio" : "") + "。填入后手动点生成。";
+      }
+      function display(next) {
+        plan = next;
+        el("guide").hidden = true;
+        el("result").hidden = false;
+        el("name").textContent = plan.title;
+        el("meta").textContent = plan.shots.length + " 镜  /  " + plan.actual_seconds + " 秒  /  " +
+          plan.aspect + (plan.audio ? "  /  有声" : "  /  静音");
+        el("warning").hidden = plan.actual_seconds === plan.seconds;
+        el("warning").textContent = "目标 " + plan.seconds + " 秒，分镜合计 " + plan.actual_seconds + " 秒。请核对节奏。";
+        el("script").value = plan.script;
+        el("continuity").textContent = plan.continuity;
+        el("review").textContent = plan.review;
+        el("shots").replaceChildren(...plan.shots.map((shot, i) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = "镜 " + String(i + 1).padStart(2, "0") + " · " + shot.seconds + "s";
+          btn.onclick = () => chooseShot(i);
+          return btn;
+        }));
+        chooseShot(0);
+        switchPane(false);
+        if (dialog.open && matchMedia("(max-width:810px)").matches) el("page").scrollIntoView();
+      }
+      el("form").onsubmit = async event => {
+        event.preventDefault();
+        if (el("inputs").disabled) return;
+        const data = {
+          brief: el("brief").value.trim(), one_take: el("mode").value === "single",
+          seconds: el("seconds").valueAsNumber, aspect: el("aspect").value, audio: el("sound").value === "on",
+          base_url: el("url").value.trim(), model: el("model").value.trim(), api_key: el("key").value.trim()
+        };
+        if (!data.brief || !data.model) return status("请填写故事构想和模型 ID。", true);
+        if (plan && !confirm("新方案生成成功后将替换当前工作稿，包括手动修改。继续？")) return;
+        let endpoint;
+        try { endpoint = new URL(data.base_url); } catch { return status("请检查 API 地址。", true); }
+        const local = ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname);
+        if (!local && (!data.api_key || endpoint.protocol !== "https:")) {
+          config.open = true;
+          return status("远程服务需要 HTTPS 地址和 API Key。", true);
+        }
+        if (!confirm("向 " + endpoint.origin + " 发送故事、拍摄参数和内置创作规范？\n模型 " + data.model +
+                     " 将调用一次，可能产生费用。请确认该地址可信。")) return;
+        el("run").disabled = el("inputs").disabled = true;
+        el("run").textContent = "正在编排…";
+        status("正在等待模型返回剧本和分镜，可暂时关闭面板。");
+        try {
+          const next = await request("/api/director", {
+            method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)
+          });
+          if (el("remember").checked) {
+            try { localStorage.setItem(storageKey, JSON.stringify({url: data.base_url, model: data.model})); } catch {}
+          }
+          config.open = false;
+          display(next);
+          status("工作稿已生成。到“分镜与提示词”选择镜头。");
+          if (!dialog.open) showToast("AI 导演已完成，请打开面板查看。");
+        } catch (error) {
+          config.open = true;
+          status(error.message, true);
+          if (!dialog.open) showToast("AI 导演未完成，请打开面板查看原因。");
+        } finally {
+          el("run").disabled = el("inputs").disabled = false;
+          el("run").textContent = plan ? "重新生成剧本与分镜" : "生成剧本与分镜";
+        }
+      };
+      el("export").onclick = () => {
+        const parts = [plan.title, el("meta").textContent, "剧本", plan.script, "连续性", plan.continuity];
+        plan.shots.forEach((shot, i) => parts.push("镜头 " + (i + 1) + " · " + shot.seconds + " 秒",
+          [shot.action, shot.camera, shot.sound].join("\n"), shot.prompt));
+        parts.push("看片验收", plan.review);
+        const link = document.createElement("a");
+        link.download = "Lumina-" + Date.now() + ".txt";
+        link.href = URL.createObjectURL(new Blob(["\uFEFF", parts.join("\n\n")], {type: "text/plain;charset=utf-8"}));
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      };
+      el("apply").onclick = () => {
+        if (mode.disabled || submitting || watchedJob || uploadingRefMedia || openingRecord || translatingPrompt) {
+          return alert("当前创作台正在处理任务。请稍后再填入，或先复制提示词。");
+        }
+        const shot = plan.shots[current];
+        if (!shot.prompt.trim()) return el("prompt").focus();
+        if (prompt.value.trim() && prompt.value !== shot.prompt && !confirm("替换创作台中的提示词和视频参数？")) return;
+        draftVersion++;
+        if (location.pathname !== "/") navigate("/");
+        if (isUpscaleMode()) setUpscaleTab(false);
+        mode.value = "text";
+        promptVersions = null;
+        restoredSize = undefined;
+        prompt.value = shot.prompt;
+        prompt.setSelectionRange(0, 0);
+        prompt.scrollTop = 0;
+        duration.value = String(shot.seconds);
+        resolution.value = "dialogue";
+        aspect.value = plan.aspect;
+        generationCount.value = "1";
+        const canSpeak = !audio.options[0].disabled && engineInfo.audio_available;
+        audio.value = plan.audio && canSpeak ? "on" : "off";
+        select("dialogue-balance").checked = false;
+        updateMode();
+        updateGenerationCount();
+        syncAudioToggle();
+        updatePromptCounter();
+        dialog.close();
+        prompt.focus();
+        form.scrollIntoView({block: "center"});
+        const missing = [];
+        if (!(shot.seconds > 15 ? telaRef2vaAvailable : telaVideoAvailable)) missing.push(shot.seconds > 15 ? "long" : "short");
+        if (plan.audio && !canSpeak) missing.push("audio");
+        note(missing.length ? "已填入。请先配置引擎和模型组 " + missing.join(" ") + "，重启后确认声音选项。" :
+          "已填入镜头 " + (current + 1) + "，检查参数后点生成。", Boolean(missing.length));
+      };
+    })();
 
     resetComposer();
     showPage();
