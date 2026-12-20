@@ -315,13 +315,19 @@
       position: absolute;
       z-index: 5;
       inset: calc(100% + 8px) 0 auto auto;
-      min-width: 160px;
+      width: min(278px, calc(100vw - 92px));
+      max-height: calc(100dvh - 88px);
+      overflow: auto;
       padding: 5px;
       border: 1px solid var(--line);
       border-radius: 12px;
       background: var(--floating);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
     }
+    .engine-hardware { padding: 10px 10px 12px; border-bottom: 1px solid var(--line); margin-bottom: 5px; }
+    .engine-hardware strong { display: block; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .engine-hardware small { display: block; margin-top: 5px; font-size: 11px; color: var(--muted); line-height: 1.65; }
+    .engine-hardware .engine-spec { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
     .engine-menu button {
       display: block;
       width: 100%;
@@ -2085,6 +2091,13 @@
             <svg class="ico" id="engine-caret" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="m6 9 6 6 6-6"/></svg>
           </button>
           <div class="engine-menu" id="engine-menu" role="group" aria-label="本地引擎控制" hidden>
+            <div class="engine-hardware" id="engine-hardware" hidden>
+              <strong id="engine-gpu"></strong>
+              <small class="engine-spec" id="engine-ram"></small>
+              <small id="engine-budget"></small>
+              <small id="engine-stack"></small>
+              <small id="engine-setup" hidden>运行 setup.cmd 安装引擎与模型。已安装时可用 models.cmd 切换模型目录，然后重启工坊。</small>
+            </div>
             <button type="button" data-engine-action="start">启动引擎</button>
             <button type="button" data-engine-action="stop">关闭引擎</button>
             <button type="button" data-engine-action="restart">重启工坊</button>
@@ -4785,6 +4798,21 @@
       engineToggle.setAttribute("aria-expanded", String(open));
     }
 
+    function showHardware(info) {
+      const hw = info.hardware;
+      select("engine-hardware").hidden = !hw;
+      if (!hw) return;
+      const gib = n => n == null ? "未知" : (n / 1024).toFixed(1) + " GiB";
+      const source = {detected: "自适应", manual: "手动", fallback: "默认"}[hw.budget_source];
+      select("engine-gpu").textContent = hw.gpu_name || "未检测到 NVIDIA 显卡";
+      select("engine-ram").textContent = "显存 " + gib(hw.vram_total_mib) + " · 内存 " + gib(hw.ram_total_mib);
+      select("engine-budget").textContent = "生成预算 " + hw.vram_budget + "（" + source +
+        "） · 视频超分 " + hw.upscale_vram_budget;
+      select("engine-stack").textContent = "安装盘可用 " + gib(hw.disk_free_mib) +
+        (hw.driver_version ? " · 驱动 " + hw.driver_version : "") + " · v" + info.app_version;
+      select("engine-setup").hidden = info.state !== "unconfigured";
+    }
+
     function updateEngineControls() {
       engineToggle.disabled = !engineInfo.engine_control;
       select("engine-caret").hidden = engineToggle.disabled;
@@ -4829,7 +4857,7 @@
         ready = result.state === "ready";
         engine.textContent = result.message;
         engineToggle.title = result.state === "unconfigured"
-          ? "请按 README 安装 Tela 和所选模型，视频与超分另需 FFmpeg。"
+          ? "运行 setup.cmd 配置引擎，或用 models.cmd 管理模型。"
           : result.tela_version ? "Tela v" + result.tela_version : "";
         engineToggle.dataset.state = result.state;
         updateButton();
@@ -4853,6 +4881,7 @@
           showToast("流光工坊已重启。");
         }
         engineInfo = result;
+        showHardware(result);
         ready = result.state === "ready";
         if (ready) {
           imageModel.options[0].disabled = !result.tela_image_available;
@@ -4899,7 +4928,7 @@
         }
         engine.textContent = result.message;
         engineToggle.title = result.state === "unconfigured"
-          ? "请按 README 安装 Tela 和所选模型，视频与超分另需 FFmpeg。"
+          ? "运行 setup.cmd 配置引擎，或用 models.cmd 管理模型。"
           : result.tela_version ? "Tela v" + result.tela_version : "";
         engineToggle.dataset.state = result.state;
       } catch {

@@ -8,21 +8,22 @@ import threading
 import time
 from pathlib import Path
 
-
-
 import av
+
+from hardware import gpu_profile
+from manage_models import model_root
 
 
 ROOT = Path(__file__).resolve().parent
-INSTALL = ROOT / "engine" / "tela"
+_ffmpeg = ROOT / "engine" / "ffmpeg" / "bin"
+if all((_ffmpeg / name).is_file() for name in ("ffmpeg.exe", "ffprobe.exe")):
+    os.environ["PATH"] = str(_ffmpeg) + os.pathsep + os.environ.get("PATH", "")
 TELA_VERSION = "0.5.25"
 WINDOWS_RUNTIME = ROOT / "engine" / f"tela-v{TELA_VERSION}"
 EXECUTABLE = WINDOWS_RUNTIME / "bin" / "tela.exe"
 REF2VA_EXECUTABLE = EXECUTABLE
-WEIGHTS = INSTALL / "models"
-VRAM_BUDGET = os.environ.get("LUMINA_VRAM_BUDGET", "5gb").lower()
-if not re.fullmatch(r"auto|[1-9][0-9]*[gm]i?b", VRAM_BUDGET):
-    raise ValueError("LUMINA_VRAM_BUDGET must be auto or a positive size such as 5gb.")
+WEIGHTS = model_root()
+VRAM_BUDGET = gpu_profile()["vram_budget"]
 TEXT_ENCODER = "qwen3vl_32b_minimax_h3_int4.safetensors"
 DWD_CHECKPOINT = "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
 DWD_ADAPTER = "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors"
@@ -55,6 +56,14 @@ BAR_WEIGHTS = {"█": 1.0, "▓": 0.75, "▒": 0.5, "░": 0.25, "·": 0.0}
 def check_cancelled(cancelled):
     if cancelled is not None and cancelled():
         raise CancelledError()
+
+
+def tela_environment(stage):
+    # Tela may write to TELA_MODELS. Keep imports behind its read-only fallback.
+    cache = WINDOWS_RUNTIME / "cache"
+    return {**os.environ, "TELA_MODELS": str(stage / "models"), "COMFYUI_MODELS": str(WEIGHTS),
+            "TELA_CACHE": str(cache), "TELA_SPILL_DIR": str(cache / "spill"), "TELA_OUTPUT_DIR": str(stage),
+            "HF_HUB_CACHE": "off", "TELA_OFFLINE": "1"}
 
 
 def tela_status():
@@ -299,14 +308,13 @@ def render_h3(*, kind, prompt, width, height, frames, export_frames, steps, samp
         prompt = "<Picture 1>\n" + prompt
     prompt_file.write_text(prompt, encoding="utf-8")
     executable = REF2VA_EXECUTABLE if is_reference and REF2VA_EXECUTABLE.is_file() else EXECUTABLE
-    env = {**os.environ, "TELA_MODELS": str(WEIGHTS), "COMFYUI_MODELS": "off",
-           "TELA_CACHE": str(executable.parents[1] / "cache"), "TELA_OUTPUT_DIR": str(stage)}
+    env = tela_environment(stage)
     checkpoint = str(WEIGHTS / "diffusion_models" / CHECKPOINTS[kind])
     audio_arg = "none"
     if audio:
         audio_arg = "forced" if (is_reference and ref_audio_mode == "forced" and len(extra_videos) == 1 and not extra_audios) else "generate"
     command = [
-        str(executable), "render", "--checkpoint", checkpoint, "--text-encoder", TEXT_ENCODER,
+        str(executable), "render", "--offline", "--checkpoint", checkpoint, "--text-encoder", TEXT_ENCODER,
         "--quant", "dit=int8" if kind == "video" else "dit=w4a8", "--quant", "text=w4a8", "--vram-budget", VRAM_BUDGET,
         "--preview", "linear", "--metadata", "embed", "--lora", "none",
         "--sampler", sampler, "--size", f"{width}x{height}",
@@ -421,10 +429,9 @@ def render_extend(*, source, prompt, width, height, frames, export_frames, ancho
     prompt_file = stage / "prompt.txt"
     prompt_file.write_text(prompt, encoding="utf-8")
     extend_spec = f"{tail_clip}:{anchor_frames}" + ("" if keep_source_audio else ":no-audio")
-    env = {**os.environ, "TELA_MODELS": str(WEIGHTS), "COMFYUI_MODELS": "off",
-           "TELA_CACHE": str(EXECUTABLE.parents[1] / "cache"), "TELA_OUTPUT_DIR": str(stage)}
+    env = tela_environment(stage)
     command = [
-        str(EXECUTABLE), "render",
+        str(EXECUTABLE), "render", "--offline",
         "--checkpoint", str(WEIGHTS / "diffusion_models" / DWD_CHECKPOINT),
         "--text-encoder", TEXT_ENCODER,
         "--quant", "dit=int8", "--quant", "text=w4a8", "--vram-budget", VRAM_BUDGET,
@@ -458,10 +465,9 @@ def render_dub(*, source, prompt, seed, stage, log, report_progress, cancelled):
     raw = stage / "render.mp4"
     prompt_file = stage / "prompt.txt"
     prompt_file.write_text(prompt, encoding="utf-8")
-    env = {**os.environ, "TELA_MODELS": str(WEIGHTS), "COMFYUI_MODELS": "off",
-           "TELA_CACHE": str(EXECUTABLE.parents[1] / "cache"), "TELA_OUTPUT_DIR": str(stage)}
+    env = tela_environment(stage)
     command = [
-        str(EXECUTABLE), "render",
+        str(EXECUTABLE), "render", "--offline",
         "--checkpoint", str(WEIGHTS / "diffusion_models" / REF2VA_CHECKPOINT),
         "--text-encoder", TEXT_ENCODER,
         "--quant", "dit=w4a8", "--quant", "text=w4a8", "--vram-budget", VRAM_BUDGET,

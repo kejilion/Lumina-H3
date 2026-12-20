@@ -1,30 +1,48 @@
-# Lumina · 流光工坊
+# Lumina H3 · 流光工坊
 
-在 Windows 上用浏览器编排本机的 AI 图像与视频任务。创作台支持文生视频、首尾帧、多模态参考、文生图、图生图、续写、重配音和高清放大。作品库能查看队列、取消任务、恢复提示词及参考素材。
+[English](README.en.md) · **v1.0.0-rc.1** · Windows x64 · [33 秒界面演示](docs/media/demo.mp4) · [许可与使用范围](#许可与使用范围)
 
-本仓库提供单页前端和 Python 服务。计算由另行安装的 [Tela](https://github.com/sfumato-ai/tela/tree/v0.5.25) 和对应权重执行。无需 Node 构建、ComfyUI 或云端推理账号。仅支持本机单用户使用。
+在浏览器里编排本机的图片和视频任务。创作台支持文生视频、首尾帧、多模态参考、文生图、图生图、续写、重配音和高清放大。作品库显示排队与生成进度，支持取消任务、检索记录和恢复参数。
 
-## 启动工作台
+![创作台中设置 30 秒长镜头](docs/media/studio.png)
 
-安装 [Python 3.13 x64](https://www.python.org/downloads/windows/) 和 Windows Python 启动器。把项目放在有写入权限的独立目录中。在该目录打开 PowerShell，依次执行以下命令，也可以双击这两个文件。
+本仓库包含单页前端和 Python 服务。计算由另行安装的 [Tela](https://github.com/sfumato-ai/tela/tree/v0.5.25) 和对应模型执行。截图和无声演示使用自绘示例素材，仅展示软件操作。
+
+## 首次安装
+
+1. 将完整 ZIP 解压到可写的新目录。双击 **`setup.cmd`**，按回车选择完整安装，或输入 `2` 只体验界面。首次安装需要联网。安装器优先使用本机 Python 3.13 x64，也可在项目内下载 Python，创建 `.venv` 并安装依赖。
+2. 完整安装需要适配的 NVIDIA 显卡和驱动。先查阅下方[许可与使用范围](#许可与使用范围)，确认适用后再接受相应条款。安装器会检查 FFmpeg 和 FFprobe，按需获取 FFmpeg 及 Tela v0.5.25，校验下载包。下载的工具保存在项目内，不改系统 PATH。
+3. 模型菜单选 `1` 引用已有模型根目录，或选 `2` 输入组名。建议首次选 `short`，需要声音就选 `short audio`。可用 `0` 跳过，稍后双击 **`models.cmd`** 继续。安装结束时可选择创建桌面快捷方式，已存在的同名快捷方式会保留。
+4. 双击 **`launch.cmd`** 打开 [创作台](http://127.0.0.1:8191/)。右上角引擎菜单显示显卡、驱动、显存预算、内存、可用磁盘和版本，也可从这里退出。仅安装界面时，生成按钮保持禁用。
+5. 先试“视频 → 文生视频 → 5 秒 → 低显存 → 静音”，输入 `A red balloon rises above a grassy hill in a continuous tracking shot.`，点击生成，到[作品库](http://127.0.0.1:8191/records)查看进度。确认正常后再增加时长、分辨率或参考素材。
+
+更新时先退出旧版，备份 `data/` 和 `outputs/`，在新目录安装并引用原模型目录。两个版本不要共用队列或同时占用同一张显卡。保留旧目录可以随时切回。
+
+## 模型管理
+
+| 组名 | 用途 | 单独安装 |
+|---|---|---:|
+| `short` | DWD4 短视频、首尾帧和续写 | 37.90 GiB |
+| `long` | Ref2VA + Pika 多模态参考、长镜头 | 29.12 GiB |
+| `audio` | 给视频组增加音轨，重配音需 `long audio` | 0.56 GiB |
+| `image` | 文生图和图生图 | 25.78 GiB |
+| `x2` / `x4` | RelayVSR 2× / 4× 超分 | 各 4.93 GiB |
+| `all` | 全部 13 个文件，共用文件只下载一次 | 73.17 GiB |
+
+请为引擎、缓存、临时文件和成片另留空间。下载时会先检查磁盘余量，断网后可重复同一命令续传。通过 SHA-256 校验后才启用新文件。如果已有文件不匹配，程序会提示手动移走并保留原件。
 
 ```powershell
-.\setup.cmd
-.\launch.cmd
+.\models.cmd --download short audio
+.\models.cmd --check --groups short audio
+.\models.cmd --verify --groups short audio
 ```
 
-首次安装使用 pip 在项目的 `.venv` 中安装 PyAV 与 Pillow。启动后打开 [创作台](http://127.0.0.1:8191/) 或 [作品库](http://127.0.0.1:8191/records)。仅启动界面时无需 GPU 和模型，此时顶部显示“待配置引擎与模型”，生成按钮禁用。使用右上角引擎菜单退出工坊。
+`--check` 检查文件大小，`--verify` 逐个计算完整 SHA-256。省略 `--groups` 会检查全部 13 项。指定目录可运行 `.\models.cmd --use "D:\Models\H3"`，切回内置目录用 `.\models.cmd --local`。更改后重启工坊。环境变量 `LUMINA_MODELS` 优先于 `data/models-path.txt` 和默认路径。外部模型目录只读，下载仅写到内置目录。文件名、大小及固定版本链接见 [models.json](models.json)，哈希见 [models.sha256](models.sha256)。
 
-## 让第一条视频跑起来
+<details>
+<summary>手动安装路径和上游文件</summary>
 
-1. 确认 [第三方条款](#许可与使用范围) 适用于你的地区和用途。准备与所选 Tela 包匹配的 NVIDIA 显卡和驱动。将 [FFmpeg](https://ffmpeg.org/download.html) 的 `bin` 目录加到 PATH，重新打开终端，用 `ffmpeg -version` 和 `ffprobe -version` 检查。
-2. 从 [Tela v0.5.25 发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.5.25) 选用匹配驱动的 Windows x86_64 包。按发布页的 SHA256SUMS 核验，保留压缩包中的 DLL、资源、许可和目录结构，确保程序位于 `engine/tela-v0.5.25/bin/tela.exe`。
-3. 在项目内创建 `engine/tela/models/`，按下表放入需要的权重。**先试 5 秒静音文生视频**，只需文本编码器、两个 DWD4 文件及视频 VAE。安装完整模型约需 73.2 GiB，另留引擎、缓存、工作文件与成片空间。
-4. 启动工作台，在创作台选“视频 → 文生视频”，选 5 秒、480p、静音，输入一段简单动作，例如 `A red kite rises above a grassy hill in a continuous tracking shot.` 点击生成。打开作品库查看排队、采样和导出。确认短镜头成功后再加声音、切换高分辨率或扩展时长。
-
-## 选择模型
-
-下表的文件路径相对于 `engine/tela/models/`。点击路径打开固定版本的上游文件页。下载后按**表中目标路径**放置，尤其注意上游的 `dit/` 要放进 `diffusion_models/`，DWD 适配器放进 `loras/`。安装程序不会自动下载模型。
+以下路径相对于 `engine/tela/models/` 或所选模型根目录。请保留表中的文件名和子目录。
 
 | 用途 | 文件与上游来源 | GiB |
 |---|---|---:|
@@ -42,22 +60,7 @@
 | 4× 超分 | [`diffusion_models/relayvsr_x4_int8_convrot.safetensors`](https://huggingface.co/Comfy-Org/RelayVSR/blob/202c35eb0a5bb64b7017d5a09ea9acea87b7a081/diffusion_models/relayvsr_x4_int8_convrot.safetensors) | 4.81 |
 | 4× 超分 | [`vae/relayvsr_flash_vae_x4_fp32.safetensors`](https://huggingface.co/Comfy-Org/RelayVSR/blob/202c35eb0a5bb64b7017d5a09ea9acea87b7a081/vae/relayvsr_flash_vae_x4_fp32.safetensors) | 0.12 |
 
-- **按需安装**。图片需要文本编码器和两项图片文件。视频需要文本编码器、视频 VAE 和对应的 DWD4 或 Pika 组合。有声输出再加音频 VAE。重配音需要 Pika 和音频 VAE。超分使用独立的同倍率权重与 VAE。
-- **核对版本**。同名权重可能更新。[models.sha256](models.sha256) 记录表中版本的上游 SHA-256。安装后可在项目根目录按下列命令核对已下载文件。缺件会单独列出，未安装的可选功能可以跳过。工作台的就绪探测只核对必要文件是否存在，实际推理还取决于驱动、硬件和模型兼容性。
-
-```powershell
-Get-Content .\models.sha256 | ForEach-Object {
-    $expected, $relative = $_ -split '  ', 2
-    $file = Join-Path '.\engine\tela\models' $relative
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-        Write-Output "Missing  $relative"
-    } elseif ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
-        Write-Warning "Mismatch  $relative"
-    } else {
-        Write-Output "OK  $relative"
-    }
-}
-```
+</details>
 
 ## 镜头与显存
 
@@ -68,7 +71,29 @@ Get-Content .\models.sha256 | ForEach-Object {
 | 手工分窗 | 用两个竖线 `\|\|` 分隔各窗的完整提示词。界面建议的动作段数针对自动分窗，手工模式按实际窗数填写。切换分辨率后重新核对 |
 | 多模态参考 | 最多 9 张图片、3 段视频、4 段音频。低显存先用单个参考素材 |
 
-默认视频输出为 24 fps。时长范围是软件接受的请求范围，显存、内存、参考素材和分辨率都会影响能否跑完。生成、续写与配音默认给 Tela 的显存预算为 `5gb`，视频超分另用 `3gb`。如需使用 Tela 自动预算或更换端口，可在**同一 PowerShell 窗口**运行以下命令，关闭已运行的同目录实例后生效。
+默认视频输出为 24 fps。长镜头对白均衡只在有生成音轨且提示词包含 `<d>…</d>` 时生效。它用于调整响度，不能锁定人物声线。重配音的音轨可能按模型支持的帧数向下取整，请复听尾部。时长范围表示可提交的请求，画质、接缝、音画同步和可用内存都需要实测。
+
+![作品库的八张示例图](docs/media/library.png)
+
+### 显卡适配和性能参考
+
+| 显卡 | 生成预算 | 视频超分预算 | 本版验证范围 |
+|---|---:|---:|---|
+| RTX 4060 8 GB | 5gb | 3gb | 实机识别、Tela CUDA 内核与组件检查通过 |
+| RTX 4090 24 GB | 20gb | 18gb | 模拟容量通过，未做真机推理 |
+| RTX 5090 32 GB | 28gb | 26gb | 模拟容量通过，未做真机推理 |
+
+按显存容量选择预算，多卡以最小可见容量为准。预算不会预留显存。检测失败时使用 5gb / 3gb，小于 6 GiB 时交由引擎决定，均不保证模型可运行。下表是同一台 RTX 4060、32 GB 内存的**历史单次样本**，供估算工作量。候选版速度仍需单独复测。
+
+| 历史用例 | 总耗时 | Tela 日志峰值 |
+|---|---:|---:|
+| v0.5.20 图生图，512×512，1 张参考 | 25.14 秒 | 4548 MiB |
+| v0.5.20 DWD4，608×352，2 秒有声 | 45.45 秒 | 4575 MiB |
+| v0.5.20 Pika，608×352，7 张参考，2 秒有声 | 38.44 秒 | 4659 MiB |
+| 旧版长镜头，800×448，60 秒 | 约 19.4 分钟 | 未列 |
+| v0.5.25 长镜头，800×448，120 秒 | 约 39 分钟 | 未列 |
+
+如需让 Tela 自行设置生成预算，或更换端口，请先退出当前实例，再在同一 PowerShell 窗口执行以下命令。
 
 ```powershell
 $env:LUMINA_VRAM_BUDGET = 'auto'
@@ -86,14 +111,19 @@ $env:LUMINA_PORT = '8192'
 
 ## 开发和验证
 
-`index.html` 包含界面、样式和交互逻辑。`server.py` 提供本地接口，`job_queue.py` 负责串行任务与持久化，`long_shot.py` 规划长镜头，`render_runtime.py` 和 `native_upscale.py` 分别调用生成和超分引擎。
+`index.html` 包含界面、样式和交互，`server.py` 提供本地接口，`job_queue.py` 负责串行队列，`long_shot.py` 规划长镜头，`render_runtime.py` 和 `native_upscale.py` 调用引擎。
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest -v
+.\setup.cmd -UiOnly -NonInteractive -NoShortcut
 .\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -m unittest -v
 ```
 
-测试使用临时目录、模拟的引擎能力和独立回环端口，覆盖首次启动、任务取消、分窗和请求校验。实际出片需另外安装引擎和模型。排查时先访问 [状态页](http://127.0.0.1:8191/api/status)，再检查 `data/app.log`、`data/tela.log` 或 `data/upscale.log`。自定义了端口时同步替换链接中的端口号。
+离线测试覆盖初始化、取消、2–120 秒逐秒分窗、模型校验与断点续传、显存预算和归档。安装 FFmpeg 与 FFprobe 后还会用合成图像和声音测试实际转码，缺失工具时媒体测试跳过。用于开发的 `-TelaSource` 参数接受已有的 Tela v0.5.25 目录，目录内需有 `bin/tela.exe`、`assets` 和许可文件。
+
+**真机验证**需先安装完整引擎和模型，确认 GPU 空闲，再执行 `.\.venv\Scripts\python.exe gpu_check.py --run`。它会实际运行图片、8 秒有声短片、参考视频、续写、配音、2× 放大和 16 秒长镜头，检查尺寸、帧数和音轨。结果写入独立的 `outputs/gpu-check-*/results.json`，另存本次素材、日志和样片。媒体规格通过后仍需看片试听。
+
+排查时先看[状态页](http://127.0.0.1:8191/api/status)和右上角引擎菜单，再检查 `data/app.log`、`data/tela.log` 或 `data/upscale.log`。就绪只表示至少一项功能的组件齐备。下载中断请重试，校验不符请核对模型版本。调整了端口时同步替换上述本地链接。
 
 ## 许可与使用范围
 

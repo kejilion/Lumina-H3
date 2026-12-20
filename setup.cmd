@@ -1,14 +1,8 @@
 @echo off
 setlocal
 cd /d "%~dp0" || exit /b 1
-if not exist ".venv\Scripts\python.exe" (
-    py -3.13 -m venv .venv || goto :failed
-)
-".venv\Scripts\python.exe" -m pip install --disable-pip-version-check --only-binary=:all: -r requirements.txt || goto :failed
-".venv\Scripts\python.exe" -c "import server" || goto :failed
-echo Lumina UI installed. Run launch.cmd. See README.md for Tela and models.
-exit /b 0
-:failed
-echo Setup failed. Check Python 3.13 x64, pip and the network.
+for %%a in (%*) do if /i "%%~a"=="-NonInteractive" set LUMINA_NO_PAUSE=1
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1" %*
+set "rc=%errorlevel%"
 if not defined LUMINA_NO_PAUSE pause
-exit /b 1
+exit /b %rc%

@@ -20,3 +20,5 @@ __pycache__/
 *.m4a
 Thumbs.db
 .DS_Store
+/.rc-work/
+!/docs/media/demo.mp4

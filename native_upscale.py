@@ -9,7 +9,8 @@ from pathlib import Path
 import av
 from PIL import Image
 
-from render_runtime import EXECUTABLE, FLAGS, WEIGHTS, WINDOWS_RUNTIME, check_cancelled, run
+from hardware import gpu_profile
+from render_runtime import EXECUTABLE, FLAGS, WEIGHTS, check_cancelled, run, tela_environment
 
 
 RELAYVSR_X2 = WEIGHTS / "diffusion_models" / "relayvsr_x2_lightx2v_int8_convrot.safetensors"
@@ -154,12 +155,13 @@ def upscale_media(*, source, image, width, height, method, stage, log, report_pr
         opts.append(f"interval={interval}")
     model = f"{checkpoint.as_posix()}:x{native_scale}:" + ":".join(opts)
 
-    env = {**os.environ, "TELA_MODELS": str(WEIGHTS), "COMFYUI_MODELS": "off",
-           "TELA_CACHE": str(WINDOWS_RUNTIME / "cache")}
-    command = [str(EXECUTABLE), "render", "-i", str(source), "--preview", "linear",
+    env = tela_environment(stage)
+    command = [str(EXECUTABLE), "render", "--offline", "-i", str(source), "--preview", "linear",
                "--upscaler", model, "-o", str(rendered)]
     full_long = max(full_w, full_h)
-    budget = vram_budget if vram_budget is not None else ("3gb" if not image or full_long >= 3840 else None)
+    budget = vram_budget
+    if budget is None and (not image or full_long >= 3840):
+        budget = gpu_profile()["upscale_vram_budget"]
     if budget and budget != "auto":
         command.extend(("--vram-budget", str(budget)))
 

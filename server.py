@@ -29,6 +29,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+from hardware import hardware_info
 from job_queue import JobQueue
 from long_shot import action_windows, window_plan, progressive_prompt
 from native_upscale import upscale_available, upscale_media
@@ -39,6 +40,7 @@ DATA = ROOT / "data"
 UPLOADS = DATA / "uploads"
 RECORDS = DATA / "records"
 OUTPUTS = ROOT / "outputs"
+APP_VERSION = "1.0.0-rc.1"
 APP_PORT = int(os.environ.get("LUMINA_PORT", "8191"))
 if not 1 <= APP_PORT <= 65535:
     raise ValueError("LUMINA_PORT must be between 1 and 65535.")
@@ -1204,6 +1206,8 @@ class LocalHandler(BaseHTTPRequestHandler):
                 "engine_control": self.can_control_engine(),
                 "engine_running": JOBS is not None and not ENGINE_PAUSED,
                 "app_instance": APP_INSTANCE,
+                "app_version": APP_VERSION,
+                "hardware": hardware_info(),
             })
         elif path == "/api/records":
             self.json_reply(200, generation_records())

@@ -6,7 +6,8 @@ if not exist ".venv\Scripts\python.exe" (
     if not defined LUMINA_NO_PAUSE pause
     exit /b 1
 )
-".venv\Scripts\python.exe" server.py --open
+set "PYTHONUTF8=1"
+".venv\Scripts\python.exe" -X utf8 server.py --open
 if errorlevel 1 (
     if not defined LUMINA_NO_PAUSE pause
     exit /b 1
