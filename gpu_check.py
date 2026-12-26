@@ -10,8 +10,7 @@ import time
 import av
 from PIL import Image
 
-import server
-from hardware import gpu_profile
+from qa_server import ROOT, running
 
 
 def inspect_output(path, size, seconds, audio):
@@ -39,16 +38,9 @@ def inspect_output(path, size, seconds, audio):
     return info
 
 
-def run_checks(root):
-    """Run in its own process. Keep all inputs, logs and outputs inside this new directory."""
-    server.DATA = root
-    server.UPLOADS, server.RECORDS, server.OUTPUTS = [root / name for name in ("uploads", "records", "outputs")]
-    for folder in (server.UPLOADS, server.RECORDS, server.OUTPUTS):
-        folder.mkdir()
-    queue = server.JobQueue(root / "queue.json", server.execute_entry, server.archive_entry,
-                            lambda item: (server.OUTPUTS / item["output"]).is_file())
-    server.JOBS = queue
-    report = dict(version=server.APP_VERSION, tela=server.TELA_VERSION, hardware=gpu_profile(), checks=[])
+def run_checks(root, client):
+    info = client.request("/api/status")[1]
+    report = dict(version=info["app_version"], tela=info["tela_version"], hardware=info["hardware"], checks=[])
     results = root / "results.json"
 
     def save(state):
@@ -66,20 +58,17 @@ def run_checks(root):
             raise RuntimeError(result["message"])
         job = result["job"]
         try:
-            with queue.changed:
-                queue.changed.wait_for(lambda: not queue.entries)
+            status = client.finish(job, timeout=24*60*60)
         except KeyboardInterrupt:
-            queue.cancel(job)
-            with queue.changed:
-                queue.changed.wait_for(lambda: not queue.entries, timeout=30)
+            client.request("/api/jobs/" + job + "/cancel", {})
+            client.finish(job, timeout=30)
             raise
-        log = root / ("upscale.log" if name == "upscale" else "tela.log")
+        log = root / "data" / ("upscale.log" if name == "upscale" else "tela.log")
         if log.exists():
             shutil.copyfile(log, root / (name + "-engine.log"))
-        status = server.job_status(job)
         if status["state"] != "done":
             raise RuntimeError(status["message"])
-        path = server.OUTPUTS / Path(status["video" if seconds else "output_image"]).name
+        path = root / "outputs" / Path(status["video" if seconds else "output_image"]).name
         info = inspect_output(path, size, seconds, audio)
         report["checks"].append(dict(name=name, output=path.name,
                                      elapsed_seconds=round(time.monotonic() - start, 2), **info))
@@ -89,20 +78,20 @@ def run_checks(root):
     seed = "202612"
     prompt = "A red hot air balloon drifts above a blue lake at dawn. Soft wind and distant birds."
     try:
-        _, png = finish("image", lambda: server.submit(dict(mode="text_image", image_resolution=512,
-                        model=server.TELA_IMAGE_MODEL, seed=seed, prompt=prompt)), (512, 512))
-        job, _ = finish("short", lambda: server.submit(dict(mode="text", seconds=8, resolution="compact",
+        _, png = finish("image", lambda: client.request("/api/generate", dict(mode="text_image", image_resolution=512,
+                        model="minimax-h3-image-tela", seed=seed, prompt=prompt)), (512, 512))
+        job, _ = finish("short", lambda: client.request("/api/generate", dict(mode="text", seconds=8, resolution="compact",
                         audio=True, seed=seed, prompt=prompt)), (608, 352), 8, True)
         reference = base64.b64encode(png.read_bytes()).decode("ascii")
-        finish("reference", lambda: server.submit(dict(mode="reference", seconds=2, resolution="compact",
+        finish("reference", lambda: client.request("/api/generate", dict(mode="reference", seconds=2, resolution="compact",
                reference_images=[reference], seed=seed, prompt="<Picture 1> " + prompt)), (448, 448), 2)
-        finish("extend", lambda: server.submit_extend(job, dict(seconds=3, audio=True, seed=seed,
+        finish("extend", lambda: client.request(f"/api/records/{job}/extend", dict(seconds=3, audio=True, seed=seed,
                prompt="The balloon climbs slowly. Wind rustles in the reeds.")), (608, 352), 3, True)
         # 192 frames is an exact 17k+5 length for Tela's dub audio.
-        finish("dub", lambda: server.submit_dub(job, dict(seed=seed,
+        finish("dub", lambda: client.request(f"/api/records/{job}/dub", dict(seed=seed,
                prompt="Quiet lake ambience, light wind and distant birds.")), (608, 352), 8, True)
-        finish("upscale", lambda: server.submit_upscale(job, "relayvsr_x2"), (1216, 704), 8, True)
-        finish("long", lambda: server.submit(dict(mode="text", seconds=16, resolution="dialogue", audio=True,
+        finish("upscale", lambda: client.request(f"/api/records/{job}/upscale", {"method":"relayvsr_x2"}), (1216, 704), 8, True)
+        finish("long", lambda: client.request("/api/generate", dict(mode="text", seconds=16, resolution="dialogue", audio=True,
                dialogue_balance=True, seed=seed, prompt=prompt + "\n\nThe balloon recedes into the clouds.")),
                (800, 448), 16, True)
     except BaseException as exc:
@@ -117,7 +106,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", action="store_true", required=True, help="Start seven real GPU jobs")
     parser.parse_args()
-    server.OUTPUTS.mkdir(exist_ok=True)
-    directory = Path(tempfile.mkdtemp(prefix="gpu-check-", dir=server.OUTPUTS))
+    outputs = ROOT / "outputs"
+    outputs.mkdir(exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix="gpu-check-", dir=outputs))
     print(directory, flush=True)
-    run_checks(directory)
+    with running(directory, gpu=True) as session:
+        run_checks(directory, session)

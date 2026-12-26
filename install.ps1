@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [switch]$UiOnly,
+    [switch]$ModelToolsOnly,
     [switch]$NonInteractive,
     [switch]$NoShortcut,
     [switch]$AcceptTelaLicense,
@@ -12,8 +13,7 @@ Set-Location -LiteralPath $PSScriptRoot
 $engine = Join-Path $PSScriptRoot 'engine'
 $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 $env:PYTHONUTF8 = '1'
-$env:PIP_DISABLE_PIP_VERSION_CHECK = '1'
-$version = '0.5.25'
+$version = '0.5.26'
 
 function Test-Python313([string]$File, [string[]]$Options = @()) {
     if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return $false }
@@ -21,6 +21,13 @@ function Test-Python313([string]$File, [string[]]$Options = @()) {
         & $File @Options -I -c 'import sys,venv;sys.exit(0 if sys.version_info[:2]==(3,13) and sys.maxsize>2**32 else 1)' 2>$null
         return ($LASTEXITCODE -eq 0)
     } catch { return $false }
+}
+
+function Get-LuminaHash([string]$Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $file = [IO.File]::OpenRead($Path)
+    try { return [BitConverter]::ToString($sha.ComputeHash($file)).Replace('-', '') }
+    finally { $file.Dispose(); $sha.Dispose() }
 }
 
 function Install-Archive([string]$Name, [string]$Url, [string]$Hash, [string]$Marker) {
@@ -44,10 +51,7 @@ function Install-Archive([string]$Name, [string]$Url, [string]$Hash, [string]$Ma
             $ProgressPreference = 'SilentlyContinue'
             Invoke-WebRequest -UseBasicParsing -Uri $Url -TimeoutSec 1800 -OutFile $zip
         }
-        $sha = [Security.Cryptography.SHA256]::Create()
-        $file = [IO.File]::OpenRead($zip)
-        try { $actual = [BitConverter]::ToString($sha.ComputeHash($file)).Replace('-', '') }
-        finally { $file.Dispose(); $sha.Dispose() }
+        $actual = Get-LuminaHash $zip
         if ($actual -ne $Hash) {
             throw "SHA-256 mismatch for $Name. No files installed."
         }
@@ -77,7 +81,7 @@ function Install-Archive([string]$Name, [string]$Url, [string]$Hash, [string]$Ma
     }
 }
 
-function Install-LuminaUI {
+function Install-ModelTools {
     if (-not (Test-Python313 $python)) {
         if (Test-Path -LiteralPath '.venv') { throw 'Invalid .venv. Move it aside and rerun setup.cmd.' }
         $opts = @()
@@ -101,13 +105,44 @@ function Install-LuminaUI {
             $base = Join-Path $engine 'python\tools\python.exe'
         }
         Write-Host "Python 3.13 x64  $base"
-        & $base @opts -I -m venv .venv
+        & $base @opts -I -m venv --without-pip .venv
         if ($LASTEXITCODE) { throw 'Could not create Python environment.' }
     }
-    & $python -I -m pip install --only-binary=:all: -r requirements.txt
-    if ($LASTEXITCODE) { throw 'Python dependency installation failed.' }
-    & $python -X utf8 -c 'import server'
-    if ($LASTEXITCODE) { throw 'Lumina import failed.' }
+}
+
+function Install-LuminaUI {
+    # Build in the extracted project. The portable fallback never changes user PATH.
+    $tools = Join-Path $engine 'rust'
+    $rustup = Join-Path $tools 'rustup.exe'
+    $toolchain = '1.101.0-x86_64-pc-windows-gnu'
+    $env:CARGO_TARGET_DIR = Join-Path $PSScriptRoot 'target'
+    $cargo = Get-Command cargo.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cargo -and -not (Test-Path -LiteralPath $rustup)) {
+        Write-Host "使用已有 Cargo。Building with $($cargo.Source)"
+        & $cargo.Source build --locked --release --bin lumina
+    } else {
+        [void][IO.Directory]::CreateDirectory($tools)
+        $env:RUSTUP_HOME = Join-Path $tools 'rustup'
+        $env:CARGO_HOME = Join-Path $tools 'cargo'
+        $digest = '3363f8d4543cb7fc4fccd01acfd3cab48d17d6c2243e4fd8e8cc82db71ad5def'
+        if (-not (Test-Path -LiteralPath $rustup)) {
+            $url = 'https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-pc-windows-gnu/rustup-init.exe'
+            Write-Host "首次编译，下载 Rust 工具链。Downloading Rust for this folder."
+            & "$env:SystemRoot\System32\curl.exe" --disable --fail --location --proto '=https' --proto-redir '=https' --retry 2 --output "$rustup.part" $url
+            if ($LASTEXITCODE -or (Get-LuminaHash "$rustup.part") -ne $digest) {
+                throw 'Rustup download or checksum failed.'
+            }
+            Move-Item -LiteralPath "$rustup.part" -Destination $rustup
+        }
+        if ((Get-LuminaHash $rustup) -ne $digest) { throw 'Unexpected rustup binary.' }
+        if (-not (Test-Path -LiteralPath "$env:RUSTUP_HOME\toolchains\$toolchain\bin\cargo.exe")) {
+            & $rustup toolchain install $toolchain --profile minimal --no-self-update
+            if ($LASTEXITCODE) { throw 'Rust toolchain installation failed.' }
+        }
+        & $rustup run $toolchain cargo build --locked --release --bin lumina
+    }
+    if ($LASTEXITCODE) { throw 'Rust build failed. Check Cargo, the Windows toolchain and network access.' }
+    Copy-Item -LiteralPath 'target\release\lumina.exe' -Destination 'lumina.exe'
 }
 
 function Install-LuminaMedia {
@@ -147,11 +182,11 @@ function Install-LuminaMedia {
             }
             if ($driver -ge 580) {
                 $variant = 'cu134'
-                $hash = '615f7e5f58e0d6904fac2bbacbe83673f0e14868e56e6690ee2eb0c481d4b80f'
+                $hash = '2c7bd3c4231fe8b67dcc29606f2ab6118b900084d6b5ede31d9263126f03fd8e'
             } else {
                 if ($driver -lt 570) { Write-Warning 'Check the NVIDIA CUDA driver before rendering.' }
                 $variant = 'cu128'
-                $hash = 'd3484530f6e35c2ceb823e038dd98d5b43aadb5c77b068a321f90b4afaf5d292'
+                $hash = 'f951161e9a1dea9ba27caf9b4a82908fda457a89844a6ff51af9736aeae5a25b'
             }
             Install-Archive $name "https://github.com/sfumato-ai/tela/releases/download/v$version/tela-windows-x86_64-$variant.zip" $hash 'bin\tela.exe'
         }
@@ -159,6 +194,10 @@ function Install-LuminaMedia {
 }
 
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 required.' }
+if ($ModelToolsOnly) {
+    Install-ModelTools
+    exit 0
+}
 Write-Host "Lumina H3  /  $PSScriptRoot"
 if (-not $NonInteractive -and -not $UiOnly) {
     $UiOnly = (Read-Host '1 完整安装 Full setup [Enter]   2 仅界面 UI only') -eq '2'
@@ -180,8 +219,9 @@ Install-LuminaUI
 if (-not $UiOnly) {
     Install-LuminaMedia
     if (-not $NonInteractive) {
+        Install-ModelTools
         & $python -X utf8 manage_models.py
-        if ($LASTEXITCODE) { Write-Warning '模型未完全配置。Run manage_models.py to continue later.' }
+        if ($LASTEXITCODE) { Write-Warning '模型未完全配置。Run models.cmd to continue later.' }
     }
 }
 if (-not $NoShortcut -and -not $NonInteractive -and

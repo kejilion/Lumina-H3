@@ -5,7 +5,6 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-import venv
 
 
 @unittest.skipUnless(os.name == "nt", "Windows installer")
@@ -19,16 +18,21 @@ class WindowsSetup(unittest.TestCase):
 
             def run(*args):
                 return subprocess.run([*cmd, *args], cwd=root, stdin=subprocess.DEVNULL,
-                                      env={**os.environ, "PIP_NO_INDEX": "1", "LUMINA_NO_PAUSE": "1"},
+                                      env={**os.environ, "CARGO_NET_OFFLINE": "true", "LUMINA_NO_PAUSE": "1"},
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45)
 
             # No download without acceptance, including unattended installs.
             self.assertNotEqual(run().returncode, 0)
             self.assertFalse((root / "engine").exists())
-            # Reuse the test runner's pip; empty requirements keep this test offline.
-            venv.EnvBuilder(system_site_packages=True).create(root / ".venv")
-            (root / "requirements.txt").touch()
-            (root / "server.py").touch()
+            # A tiny dependency-free Rust program exercises the real Cargo path offline.
+            (root / "Cargo.toml").write_text('[package]\nname="lumina"\nversion="1.0.0"\nedition="2024"\n')
+            (root / "src").mkdir()
+            (root / "src/main.rs").write_text("fn main() {}")
+            subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=root, check=True)
+            ui = run("-UiOnly")
+            self.assertEqual(ui.returncode, 0, ui.stdout)
+            self.assertTrue((root / "lumina.exe").is_file())
+            self.assertFalse((root / ".venv").exists())
             for name in ("ffmpeg", "ffprobe"):
                 app = root / "engine" / "ffmpeg" / "bin" / (name + ".exe")
                 app.parent.mkdir(parents=True, exist_ok=True)
@@ -40,7 +44,7 @@ class WindowsSetup(unittest.TestCase):
             for args in (("-TelaSource", str(source)), ()):
                 result = run(*args)
                 self.assertEqual(result.returncode, 0, result.stdout)
-            target = root / "engine" / "tela-v0.5.25"
+            target = root / "engine" / "tela-v0.5.26"
             self.assertTrue((target / "bin" / "tela.exe").exists())
             self.assertTrue((target / "LICENSE").exists())
             self.assertFalse((target / "cache").exists())

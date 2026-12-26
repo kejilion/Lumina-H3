@@ -3,8 +3,8 @@ The original Lumina application source is provided under Apache-2.0.
 This notice identifies external dependencies. Their software and weights
 are not included. No endorsement or trademark rights are implied.
 
-Tela v0.5.25 — Sfumato AI, Business Source License 1.1
-https://github.com/sfumato-ai/tela/blob/v0.5.25/LICENSE
+Tela v0.5.26 — Sfumato AI, Business Source License 1.1
+https://github.com/sfumato-ai/tela/blob/v0.5.26/LICENSE
 
 MiniMax H3 is licensed under the MiniMax H3 Community License Agreement, Copyright © 2026 MiniMax. All Rights Reserved.
 https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE
@@ -19,8 +19,8 @@ https://huggingface.co/Comfy-Org/MiniMax-H3-Image
 https://huggingface.co/Lakonik/pi-H3
 https://huggingface.co/Comfy-Org/RelayVSR
 https://ffmpeg.org/legal.html
-https://pypi.org/project/av/19.0.2/
-https://pypi.org/project/pillow/13.0.0/
+Rust compiler and pinned crates: https://www.rust-lang.org/ and Cargo.lock
+Windows curl: https://curl.se/docs/copyright.html
 https://www.nuget.org/packages/python/3.13.17
 https://docs.python.org/3/license.html
 https://github.com/GyanD/codexffmpeg/releases/tag/9.1

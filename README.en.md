@@ -4,7 +4,7 @@
 
 **Turn a story into a shootable scene.** Connect the built-in [AI director](#ai-director) to a chat model of your choice to draft a script, plan shots and write H3 prompts. Review each shot before rendering video and sound locally. You can also write prompts yourself without a chat API.
 
-**main build · Windows x64**　Create and edit images, make 2–120 second videos, set first and last frames, combine references, extend shots, replace audio and upscale results. The library tracks progress, cancels jobs and restores inputs and settings. The interface is in Simplified Chinese.
+**Rust backend · Windows x64**　Create and edit images, make 2–120 second videos, set first and last frames, combine references, extend shots, replace audio and upscale results. The library tracks progress, cancels jobs and restores inputs and settings. The interface is in Simplified Chinese.
 
 ![Studio with a first frame and a 30-second shot](docs/media/studio.png)
 
@@ -12,12 +12,14 @@ The studio and library screenshots and silent tour use original sample artwork.
 
 ## Installation
 
-**Double-click the setup wizard and choose your models.** The ZIP includes the UI, Python service and installation scripts. The first setup downloads dependencies online. No Python installation or terminal commands are required beforehand. After setup, use the desktop shortcut or `launch.cmd`.
+**Double-click the setup wizard and choose your models.** The ZIP includes the UI, Rust source and setup scripts. Setup builds `lumina.exe` locally with an existing Cargo installation or a private toolchain under `engine/rust/`. Allow several minutes and an internet connection for the first build. After setup, use the desktop shortcut or `launch.cmd`.
+
+The local server, director, render queue and library run in Rust. The director uses Windows curl to reach the provider you choose. The standalone model manager uses Python 3.13, provisioned automatically when you open its menu. The UI-only installation does not require Python.
 
 | Goal | Requirements | Choices |
 |---|---|---|
 | Explore the UI or plan a scene | 64-bit Windows. AI planning needs a compatible chat service. No local GPU or H3 weights required. Image and video rendering disabled | Choose `2` on the first screen |
-| Make a short clip with sound | NVIDIA GPU and driver compatible with [Tela](https://github.com/sfumato-ai/tela/releases/tag/v0.5.25). About 38.47 GiB for weights | Choose `1` on the first screen, then download `short audio` |
+| Make a short clip with sound | NVIDIA GPU and driver compatible with [Tela](https://github.com/sfumato-ai/tela/releases/tag/v0.5.26). About 38.47 GiB for weights | Choose `1` on the first screen, then download `short audio` |
 | Reuse existing weights | Same hardware. Locate the parent folder of `diffusion_models`, `vae` and related folders | Choose `1` on the first screen, then `1` in the model menu and enter the path |
 
 See [GPU budgets and past timings](#video-and-memory). Leave extra space for the engine, cache, temporary files and exports. All groups together use 73.17 GiB. Check the [license conditions](#licenses) before downloading.
@@ -25,10 +27,10 @@ See [GPU budgets and past timings](#video-and-memory). Leave extra space for the
 ### From download to launch
 
 1. Click **Download ZIP for Windows** above or **Code → Download ZIP** on GitHub. Right-click the ZIP, select **Extract All**, then open the extracted folder containing `setup.cmd`. If Windows hides file extensions, the scripts appear as `setup`, `models` and `launch`.
-2. Double-click **`setup.cmd`**. Choose `1` or press Enter for full setup. The installer handles Python 3.13, dependencies, FFmpeg and Tela. For UI only, choose `2` and skip to step 5.
+2. Double-click **`setup.cmd`**. Choose `1` or press Enter for full setup. The installer compiles the Rust service and sets up FFmpeg and Tela. For UI only, choose `2` and skip to step 5.
 3. At **Agree to Tela terms and download?**, type `y` and press Enter if you have reviewed and accept the terms. **Pressing Enter alone switches to UI only.**
 4. In the **model menu**, choose `2` and enter `short audio` with a space. If authorized and in agreement with the model terms, type the full word **`YES`**. Wait for downloads and verification. Choose `1` to point to existing models or `0` to skip.
-5. Press Enter to create the optional desktop shortcut. Once setup finishes, double-click **Lumina H3** or **`launch.cmd`** and keep the console window open. If the browser does not open, visit the [studio](http://127.0.0.1:8191/). To quit, choose 退出工坊 in the engine menu at the top right.
+5. Press Enter to create the optional desktop shortcut. Once setup finishes, double-click **Lumina H3** or **`launch.cmd`**. If the browser does not open, visit the [studio](http://127.0.0.1:8191/). To quit, choose 退出工坊 in the engine menu at the top right.
 
 > “Setup complete” can mean that only the UI is installed. 本地引擎就绪 means at least one feature has its components. Try the clip below to check both video and sound.
 
@@ -54,7 +56,7 @@ Open [作品库 (library)](http://127.0.0.1:8191/records) to follow progress. Cl
 
 | Symptom | What to do |
 |---|---|
-| Browser won't connect | Keep the launch window open. Run `setup.cmd` if prompted. Downloads need access to Python package sources, GitHub, Hugging Face and, if Python 3.13 is missing, NuGet |
+| Browser won't connect | Run `setup.cmd` and check that the build succeeded. Downloads need access to the Rust distribution site, crates.io, GitHub, Hugging Face and, for the model manager without an existing Python 3.13 installation, NuGet |
 | 待配置引擎与模型 (setup required) | Rerun full setup if you chose UI only. With Tela already installed, open `models.cmd`, choose `1` to reuse weights or `2` to download, then restart Lumina |
 | Generate is disabled | Without an input image, switch to 文生视频. The first example needs `short audio`. Multimodal references and videos from 16 seconds onward need `long` |
 | Only 静音 (mute) is available | Add `audio` through `models.cmd` and restart. If using an external directory, check for the audio VAE there |
@@ -153,6 +155,8 @@ Use `.\models.cmd --use "D:\Models\H3"` for an existing model root with the subd
 
 ## Video and memory
 
+Extensions budget extra frames for the source tail (normally 39 frames, or 5 for short clips). Export skips this reconstructed section in both video and audio. This avoids replay and color flicker at the join and may increase rendering time.
+
 - **2–15 seconds** use DWD4 for text and frame inputs. Multimodal references use six-step Pika. The UI accepts up to nine images, three videos and four audio clips.
 - **16–120 seconds** use automatic Ref2VA + Pika windowing at 24 fps. Follow the suggested paragraph count for automatic prompt distribution. Separate complete window prompts with `||` for manual control. Recheck the window count when changing resolution.
 - Dialogue balancing acts on generated audio with `<d>…</d>` dialogue tags. Speaker identity can drift. Check transitions, repeated lines and the end of dubbed audio, which Tela may round down to a supported frame length.
@@ -187,28 +191,30 @@ $env:LUMINA_VRAM_BUDGET = 'auto'
 
 ## Data and troubleshooting
 
-For upgrades, quit the old instance, back up `data/` and `outputs/`, install in a new directory and point to your existing models. Keep the old folder for rollback. Avoid running two versions on the same GPU at once.
+For upgrades from the Python backend, finish the queue, quit the old instance, back up `data/` and `outputs/`, install in a new directory and point to your existing models. To migrate the library, copy both folders together before the first launch, taking care to preserve any new data. Keep the old folder for rollback. Avoid running two versions on the same GPU at once.
 
 The app binds to `127.0.0.1` for one local user. Keep the port private. Render prompts, uploads, queue state, records and logs are in `data/`. Render exports are in `outputs/`. Browser preferences are stored locally. Rendering runs offline. The [AI director](#ai-director) sends text to your configured chat service after confirmation. Optional English translation sends the selected text to [MyMemory](https://mymemory.translated.net/) after confirmation. Review prompts, metadata and logs before sharing files.
 
-Check the [status endpoint](http://127.0.0.1:8191/api/status) and the engine menu, then look at `data/app.log`, `data/tela.log` or `data/upscale.log`. Ready means that components exist for at least one operation. Adjust local URLs for a custom port. Setup also accepts `-TelaSource` pointing to an existing Tela v0.5.25 directory with `bin/tela.exe`, `assets` and the license.
+Check the [status endpoint](http://127.0.0.1:8191/api/status) and the engine menu, then look at `data/app.log`, `data/tela.log` or `data/upscale.log`. Ready means that components exist for at least one operation. Adjust local URLs for a custom port. Setup also accepts `-TelaSource` pointing to an existing Tela v0.5.26 directory with `bin/tela.exe`, `assets` and the license.
 
 ## Verification
 
+Use a Windows x64 Rust toolchain and Python 3.13 for development tests. The build has been tested with Rust 1.101.0 GNU.
+
 ```powershell
-.\setup.cmd -UiOnly -NonInteractive -NoShortcut
-.\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe -m unittest -v
+cargo build --release --locked --bins --examples
+cargo test --locked
+py -3.13 -m unittest -v
 ```
 
 Offline tests exercise setup, cancellation, window plans for every duration from 2 to 120 seconds, model verification, download recovery, GPU budgets and archiving. Media tests use synthetic input and real FFmpeg processing. They skip when FFmpeg or FFprobe is missing.
 
-With the engine, all models and an idle GPU, run `.\.venv\Scripts\python.exe gpu_check.py --run` to generate real media. It checks one image, an eight-second video with sound, a reference video, extension, dubbing, 2× upscaling and a 16-second long take. Outputs, logs and `results.json` are saved under a new `outputs/gpu-check-*/` folder. Review the images and listen to the clips separately.
+With the engine, all models and an idle GPU, install the optional test dependencies with `py -3.13 -m pip install -r requirements.txt` and run `py -3.13 gpu_check.py --run` to generate real media. It checks one image, an eight-second video with sound, a reference video, extension, dubbing, 2× upscaling and a 16-second long take. Outputs, logs and `results.json` are saved under a new `outputs/gpu-check-*/` folder. Review the images and listen to the clips separately.
 
 ## Licenses
 
 The original Lumina frontend and backend are licensed under [Apache-2.0](LICENSE). External programs and weights are separate downloads under their respective terms. See [NOTICE](NOTICE).
 
-- [Tela v0.5.25](https://github.com/sfumato-ai/tela/blob/v0.5.25/LICENSE) uses Business Source License 1.1. Check eligibility, financial thresholds and hosting restrictions for production use.
+- [Tela v0.5.26](https://github.com/sfumato-ai/tela/blob/v0.5.26/LICENSE) uses Business Source License 1.1. Check eligibility, financial thresholds and hosting restrictions for production use.
 - The community licenses for [MiniMax H3](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) and [MiniMax-H3-Image](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/main/LICENSE) exclude the EU, UK, Republic of Korea and United States. Separate authorization may apply. Review commercial use, service, labeling, acceptable-use and user protection requirements before deployment.
 - Check the upstream terms for [quantized models](https://huggingface.co/sfumato-ai/MiniMax-H3-INT4), [DWD](https://huggingface.co/Lakonik/pi-H3), [Pika](https://huggingface.co/Comfy-Org/MiniMax-H3) and [RelayVSR](https://huggingface.co/Comfy-Org/RelayVSR).

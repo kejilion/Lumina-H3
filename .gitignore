@@ -22,3 +22,5 @@ Thumbs.db
 .DS_Store
 /.rc-work/
 !/docs/media/demo.mp4
+/target/
+/lumina.exe

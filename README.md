@@ -4,7 +4,7 @@
 
 **在自己的电脑上拍一场戏。** 输入一个故事，内置 [AI 导演](#ai-导演)会调用你配置的大模型写剧本、拆分镜、生成 H3 提示词。审阅后选中一镜，交给本机 H3 生成画面和声音。你也可以直接写提示词，独立完成创作。
 
-**主线版 · Windows x64**　支持文生图、图生图、文生视频、首尾帧、多模态参考、2–120 秒视频、续写、重配音和高清放大。作品库可追踪进度、取消任务、恢复提示词与素材。
+**Rust 后端 · Windows x64**　支持文生图、图生图、文生视频、首尾帧、多模态参考、2–120 秒视频、续写、重配音和高清放大。作品库可追踪进度、取消任务、恢复提示词与素材。
 
 ![创作台中设置 30 秒长镜头](docs/media/studio.png)
 
@@ -12,12 +12,14 @@
 
 ## 首次安装
 
-**双击安装向导，按提示选择模型。** 首次需联网下载，之后双击桌面快捷方式或 `launch.cmd` 即可启动。无需手动安装 Python 或敲命令。ZIP 包含前端、后端和安装脚本，引擎和模型另行下载。
+**双击安装向导，按提示选择模型。** ZIP 内含 Rust 源码和前端。首次安装会联网下载依赖，在本机编译出 `lumina.exe`。安装器优先使用已有 Cargo，缺少时在 `engine/rust/` 准备独立工具链。首次编译需要几分钟，之后直接启动即可。
+
+创作台、AI 导演、作品库和生成队列均由 Rust 程序提供。AI 导演通过 Windows 自带的 curl 请求你指定的兼容接口。独立的模型管理工具沿用 Python 3.13，首次使用模型菜单时自动准备。只安装界面无需 Python。
 
 | 你想做什么 | 需要准备什么 | 在哪里选 |
 |---|---|---|
 | 先看界面或用 AI 导演写稿 | Windows 64 位，写稿需兼容的对话接口。无需本地显卡或 H3 权重，无法渲染图片和视频 | 安装第一屏选 `2` |
-| 拍第一条有声短片 | 兼容 [Tela](https://github.com/sfumato-ai/tela/releases/tag/v0.5.25) 的 NVIDIA 显卡和驱动，模型约 38.47 GiB | 第一屏选 `1`，模型组填 `short audio` |
+| 拍第一条有声短片 | 兼容 [Tela](https://github.com/sfumato-ai/tela/releases/tag/v0.5.26) 的 NVIDIA 显卡和驱动，模型约 38.47 GiB | 第一屏选 `1`，模型组填 `short audio` |
 | 用已有模型 | 同上，准备包含 `diffusion_models`、`vae` 等子目录的模型根目录 | 第一屏选 `1`，模型菜单选 `1`，输入路径 |
 
 显卡和历史耗时见[性能参考](#显卡适配和性能参考)。请给引擎、缓存、临时文件和成片另留空间。全部模型共 73.17 GiB，首次试片只需上表中的组合。下载前先核对[许可与使用范围](#许可与使用范围)。
@@ -25,10 +27,10 @@
 ### 从下载到启动
 
 1. 点页面顶部的**下载 Windows 版 ZIP**，也可在 GitHub 仓库点 **Code → Download ZIP**。右键选择“全部提取”，进入解压后含 `setup.cmd` 的文件夹。请勿直接在压缩包内运行。Windows 隐藏扩展名时，三个脚本显示为 `setup`、`models`、`launch`。
-2. 双击 **`setup.cmd`**。第一次安装完整工作台选 `1` 或按回车。安装器会准备 Python 3.13、依赖、FFmpeg 和 Tela。只看界面选 `2`，然后跳到第 5 步。
+2. 双击 **`setup.cmd`**。第一次安装完整工作台选 `1` 或按回车。安装器会编译 Rust 后端并准备 FFmpeg 和 Tela。只看界面选 `2`，然后跳到第 5 步。
 3. 如果出现 **接受 Tela 条款并下载？**，阅读并同意后输入 `y` 再回车。**此处直接回车会改为仅安装界面。**
 4. 在**模型菜单**选 `2`，输入 `short audio`，两个英文单词之间留空格。确认有权使用并同意模型条款后，输入完整的 **`YES`**，等待下载和校验结束。已有模型选 `1` 引用目录。选 `0` 可暂时跳过。
-5. 提示创建桌面快捷方式时按回车即可。安装结束后双击 **Lumina H3** 或 **`launch.cmd`**，保持启动窗口打开。浏览器未自动打开时访问 [创作台](http://127.0.0.1:8191/)。退出请用右上角引擎菜单中的“退出工坊”。
+5. 提示创建桌面快捷方式时按回车即可。安装结束后双击 **Lumina H3** 或 **`launch.cmd`**。浏览器未自动打开时访问 [创作台](http://127.0.0.1:8191/)。退出请用右上角引擎菜单中的“退出工坊”。
 
 > **如何确认装好了？** “安装完成”也可能只装好了界面。“本地引擎就绪”表示至少一项功能可用。请按下方步骤生成一条能播放、听到声音的短片，确认视频和声音都已配好。
 
@@ -54,7 +56,7 @@ N/A
 
 | 现象 | 怎么处理 |
 |---|---|
-| 浏览器无法连接 | 保持 `launch.cmd` 窗口打开。若提示先安装，运行 `setup.cmd`。安装需能访问 Python 包源、GitHub 和 Hugging Face。未安装 Python 3.13 时还需访问 NuGet |
+| 浏览器无法连接 | 先运行 `setup.cmd`，确认编译成功。安装时需要访问 Rust 下载站、crates.io、GitHub 和 Hugging Face。模型工具缺少 Python 3.13 时还会访问 NuGet |
 | 显示“待配置引擎与模型” | 只装了界面就重跑 `setup.cmd` 选完整安装。已有引擎就双击 `models.cmd`，选 `1` 引用模型或 `2` 补下载，然后重启工坊 |
 | “生成”不可点 | 没有图片时切到“文生视频”。短片需 `short`，多模态参考或 16 秒以上需 `long`。只装了 `long` 时要补 `short audio` 才能跑上面的有声示例 |
 | 只能静音 | 用 `models.cmd` 补装 `audio` 后重启。使用外部模型目录时，先确认该目录也有音频 VAE |
@@ -64,7 +66,7 @@ N/A
 
 ## AI 导演
 
-点击顶部 **AI 导演**，用你选择的大模型把故事梗概或旧剧本编排成一组可以拍的镜头。内置的 [H3 创作规范](director_rules.py) 会随请求交给模型，涵盖人物、表演、运镜、动作衔接、对白和声音。只安装界面就能使用导演功能，写稿阶段无需本地 H3 权重或显卡。
+点击顶部 **AI 导演**，用你选择的大模型把故事梗概或旧剧本编排成一组可以拍的镜头。内置的 [H3 创作规范](src/director_prompt.txt) 会随请求交给模型，涵盖人物、表演、运镜、动作衔接、对白和声音。只安装界面就能使用导演功能，写稿阶段无需本地 H3 权重或显卡。
 
 ![AI 导演中的镜头选择、运镜、声音和 H3 提示词](docs/media/director.png)
 
@@ -192,6 +194,8 @@ integrated_multimodal_description、overall_soundscape、non_diegetic_music，�
 | 手工分窗 | 用两个竖线 `\|\|` 分隔各窗的完整提示词。界面建议的动作段数针对自动分窗，手工模式按实际窗数填写。切换分辨率后重新核对 |
 | 多模态参考 | 最多 9 张图片、3 段视频、4 段音频。低显存先用单个参考素材 |
 
+无缝续写会为参考段单独预留生成帧数。导出时同步跳过重建的画面和声音，从新动作开始，避免开头回跳或出现闪烁色块。短源片用 5 帧，常规源片用 39 帧。相同时长可能需要更多生成时间。
+
 默认视频输出为 24 fps。长镜头对白均衡只在有生成音轨且提示词包含 `<d>…</d>` 时生效。它用于调整响度，不能锁定人物声线。重配音的音轨可能按模型支持的帧数向下取整，请复听尾部。时长范围表示可提交的请求，画质、接缝、音画同步和可用内存都需要实测。
 
 ![作品库的八张示例图](docs/media/library.png)
@@ -222,11 +226,11 @@ $env:LUMINA_PORT = '8192'
 .\launch.cmd
 ```
 
-显存预算也可填写 `5gb`、`12gb` 等合法值。修改预算会改变资源调度，长镜头分窗上限保持不变。查看 [Tela 命令行说明](https://github.com/sfumato-ai/tela/blob/v0.5.25/docs/cli.md) 了解支持的取值。
+显存预算也可填写 `5gb`、`12gb` 等合法值。修改预算会改变资源调度，长镜头分窗上限保持不变。查看 [Tela 命令行说明](https://github.com/sfumato-ai/tela/blob/v0.5.26/docs/cli.md) 了解支持的取值。
 
 ## 数据与网络
 
-更新时先退出旧版，备份 `data/` 和 `outputs/`，在新目录安装并引用原模型目录。保留旧目录便于回退。请勿让两个版本同时占用同一张显卡。
+从 Python 版升级时，先等队列完成并退出旧版，备份 `data/` 和 `outputs/`，在新目录安装并引用原模型目录。需要保留作品库时，在首次启动前将原来的 `data/` 与 `outputs/` 一起复制到新目录，避免覆盖新数据。保留旧目录便于回退。请勿让两个版本同时占用同一张显卡。
 
 服务仅绑定 `127.0.0.1`，没有多用户登录和权限隔离。请勿把端口转发到公网。任务队列、导入素材、提示词、归档与日志保存在 `data/`，导出文件在 `outputs/`。浏览器会保存界面偏好。不要让两个进程同时使用同一个项目目录。
 
@@ -234,24 +238,24 @@ $env:LUMINA_PORT = '8192'
 
 ## 开发和验证
 
-`index.html` 包含界面、样式和交互，`server.py` 提供本地接口，`director.py` 组装和检查分镜，`director_api.py` 连接兼容接口，`job_queue.py` 负责串行队列，`long_shot.py` 规划长镜头，`render_runtime.py` 和 `native_upscale.py` 调用引擎。
+使用 Windows x64 Rust 工具链和 Python 3.13 做开发测试。已在 Rust 1.101.0 GNU 工具链上验证构建。`src/main.rs` 是入口，`src/director.rs` 负责 AI 导演，`src/submit.rs` 与 `src/render.rs` 处理生成参数和媒体导出。
 
 ```powershell
-.\setup.cmd -UiOnly -NonInteractive -NoShortcut
-.\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe -m unittest -v
+cargo build --release --locked --bins --examples
+cargo test --locked
+py -3.13 -m unittest -v
 ```
 
-离线测试覆盖初始化、取消、2–120 秒逐秒分窗、模型校验与断点续传、显存预算和归档。安装 FFmpeg 与 FFprobe 后还会用合成图像和声音测试实际转码，缺失工具时媒体测试跳过。用于开发的 `-TelaSource` 参数接受已有的 Tela v0.5.25 目录，目录内需有 `bin/tela.exe`、`assets` 和许可文件。
+离线测试覆盖 2–120 秒分窗、显存预算、模型校验与断点续传、安装、导演接口和任务取消。媒体测试用模拟引擎和真实 FFmpeg 检查转码、续写首帧和音画时长，需要能从 PATH 找到 FFmpeg 和 FFprobe。安装参数 `-TelaSource` 可指定已有的 Tela v0.5.26 目录，需包含 `bin/tela.exe`、`assets` 和许可文件。
 
-**真机验证**需先安装完整引擎和模型，确认 GPU 空闲，再执行 `.\.venv\Scripts\python.exe gpu_check.py --run`。它会实际运行图片、8 秒有声短片、参考视频、续写、配音、2× 放大和 16 秒长镜头，检查尺寸、帧数和音轨。结果写入独立的 `outputs/gpu-check-*/results.json`，另存本次素材、日志和样片。媒体规格通过后仍需看片试听。
+**可选真机测试**需要完成安装，备齐模型并确认 GPU 空闲。用开发环境执行 `py -3.13 -m pip install -r requirements.txt` 安装测试用的 PyAV 和 Pillow，然后执行 `py -3.13 gpu_check.py --run`。脚本使用隔离的 Rust 服务运行图片、8 秒有声短片、参考视频、续写、配音、2× 放大和 16 秒长镜头，检查尺寸、帧数和音轨。结果写入独立的 `outputs/gpu-check-*/results.json`，另存素材、日志和样片。媒体规格通过后仍需看片试听。
 
 排查时先看[状态页](http://127.0.0.1:8191/api/status)和右上角引擎菜单，再检查 `data/app.log`、`data/tela.log` 或 `data/upscale.log`。就绪只表示至少一项功能的组件齐备。下载中断请重试，校验不符请核对模型版本。调整了端口时同步替换上述本地链接。
 
 ## 许可与使用范围
 
-Lumina 自有前后端源码按 [Apache-2.0](LICENSE) 提供。第三方引擎、权重、FFmpeg 和 Python 依赖分别由各自许可约束。仓库不包含这些第三方程序和模型。归属说明见 [NOTICE](NOTICE)。
+Lumina 自有前后端源码按 [Apache-2.0](LICENSE) 提供。第三方引擎、权重、FFmpeg、Rust 依赖和辅助工具分别由各自许可约束。仓库不包含这些第三方程序和模型。归属说明见 [NOTICE](NOTICE)。
 
-- [Tela v0.5.25](https://github.com/sfumato-ai/tela/blob/v0.5.25/LICENSE) 使用 Business Source License 1.1。生产使用需核对适用主体、财务门槛和托管限制。
+- [Tela v0.5.26](https://github.com/sfumato-ai/tela/blob/v0.5.26/LICENSE) 使用 Business Source License 1.1。生产使用需核对适用主体、财务门槛和托管限制。
 - [MiniMax H3](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) 与 [MiniMax-H3-Image](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/main/LICENSE) 分别适用社区许可。其许可地域排除欧盟、英国、韩国和美国，另获授权的情形依授权办理。还需核查商用、托管、生成标识、可接受用途及用户保护等条款。提供生成产品或服务前，核查适用的用户条款、技术防护和投诉机制。
 - [量化权重](https://huggingface.co/sfumato-ai/MiniMax-H3-INT4#license-modifications--territorial-notice)、[DWD 适配器](https://huggingface.co/Lakonik/pi-H3)、[Pika 适配器](https://huggingface.co/Comfy-Org/MiniMax-H3) 和 [RelayVSR](https://huggingface.co/Comfy-Org/RelayVSR) 的许可与来源见各上游仓库。请在取得适用授权后自行安装。
