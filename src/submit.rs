@@ -12,6 +12,7 @@ use crate::util::{BadRequest, now_secs, path_name, path_suffix, strict_int, trut
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -1666,6 +1667,91 @@ fn string_list(map: &Map<String, Value>, key: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+fn job_log(data: &Path, job: &str) -> PathBuf {
+    data.join("logs").join(format!("{job}.log"))
+}
+
+fn finish_log(
+    data: &Path,
+    job: &str,
+    upscale: bool,
+    elapsed: i64,
+    error: Option<&str>,
+) -> Option<String> {
+    let path = job_log(data, job);
+    let latest = data.join(if upscale { "upscale.log" } else { "tela.log" });
+    // Keep the legacy latest log, but a later job must never overwrite a failure.
+    let Some(err) = error else {
+        if path.exists()
+            && let Err(e) = std::fs::rename(&path, &latest)
+        {
+            eprintln!("Cannot update latest log for {job}: {e}");
+        }
+        return None;
+    };
+    let reason = if err.starts_with("GPU out of memory:") {
+        "可用显存不足。请释放显存后重试。"
+    } else if err.starts_with("Host RAM insufficient:") {
+        "系统内存不足。请释放内存后重试。"
+    } else if upscale {
+        "高清放大失败。"
+    } else {
+        "Tela 生成失败。"
+    };
+    let saved = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .and_then(|mut f| writeln!(f, "\nJob {job} failed after {elapsed} ms: {err}"));
+    if let Err(e) = saved {
+        eprintln!("Cannot save error log for {job}: {e}");
+        return Some(format!("{reason}错误日志写入失败。"));
+    }
+    if let Err(e) = std::fs::copy(&path, &latest) {
+        eprintln!("Cannot update latest log for {job}: {e}");
+    }
+    Some(format!("{reason}日志：data/logs/{job}.log"))
+}
+
+#[test]
+fn next_job_preserves_failure_log_and_does_not_inherit_oom() {
+    let data = std::env::temp_dir().join(crate::util::uuid4_simple());
+    std::fs::create_dir_all(data.join("logs")).unwrap();
+    let first = job_log(&data, "first");
+    std::fs::write(&first, "diagnostic").unwrap();
+    let msg = finish_log(
+        &data,
+        "first",
+        false,
+        10,
+        Some("GPU out of memory: tela.exe exited with code 1."),
+    )
+    .unwrap();
+    assert!(msg.contains("显存不足") && msg.contains("data/logs/first.log"));
+    let other = finish_log(
+        &data,
+        "other",
+        false,
+        20,
+        Some("ffmpeg exited with code 1."),
+    )
+    .unwrap();
+    assert!(!other.contains("显存不足"));
+    std::fs::write(job_log(&data, "ok"), "saved").unwrap();
+    assert!(finish_log(&data, "ok", false, 30, None).is_none());
+    assert_eq!(
+        std::fs::read_to_string(data.join("tela.log")).unwrap(),
+        "saved"
+    );
+    let log = std::fs::read_to_string(first).unwrap();
+    assert!(log.contains("diagnostic") && log.contains("code 1"));
+    for name in ["logs/first.log", "logs/other.log", "tela.log"] {
+        std::fs::remove_file(data.join(name)).unwrap();
+    }
+    std::fs::remove_dir(data.join("logs")).unwrap();
+    std::fs::remove_dir(data).unwrap();
+}
+
 pub fn archive_entry(
     entry: &Value,
     elapsed: Option<i64>,
@@ -1698,15 +1784,9 @@ pub fn archive_entry(
     } else {
         None
     };
-    let error = error.map(|err| {
-        let lower = err.to_lowercase();
-        if lower.contains("out of memory") {
-            "可用显存不足。释放显存后可重新提交。".to_string()
-        } else if entry.get("type").and_then(|v| v.as_str()) == Some("upscale") {
-            "任务失败。可在 data/upscale.log 查看原因。".to_string()
-        } else {
-            "Tela 生成失败。可在 data/tela.log 查看原因。".to_string()
-        }
+    let error = elapsed.and_then(|ms| {
+        let upscale = entry.get("type").and_then(Value::as_str) == Some("upscale");
+        finish_log(&c.data, &job, upscale, ms, error.as_deref())
     });
     let meta = metadata.as_object().cloned().unwrap_or_default();
     let reference_images = string_list(&meta, "reference_images");
@@ -1814,13 +1894,20 @@ fn build_h3_request(request: &Value) -> Result<H3Request, RenderError> {
 /// `result.loading.percent` / `result.sampling.eta_sec`); decode/export events
 /// only set `exporting: true`.
 fn wrap_progress(event: Value) -> Value {
+    if event.get("upscale_progress").is_some() {
+        return event;
+    }
     let phase = event
         .get("phase")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
     let mut payload = json!({"phase": phase});
-    if phase == "loading" || phase == "sampling" {
+    if phase == "waiting_vram" {
+        payload["message"] = json!("显存不足，任务保留在队首。每 30 秒自动重试，最多等待 1 小时。");
+    } else if phase == "retrying_vram" {
+        return json!({"phase": "loading", "message": "正在重新检查可用显存。"});
+    } else if phase == "loading" || phase == "sampling" {
         let mut nested = Map::new();
         if let Value::Object(map) = &event {
             for key in ["step", "total", "percent", "eta_sec"] {
@@ -1853,18 +1940,16 @@ pub fn execute_entry(
         .unwrap_or("h3")
         .to_string();
     let upscale_job = kind == "upscale";
-    let stage = create_stage()?;
-    let log_path = c.data.join(if upscale_job {
-        "upscale.log"
-    } else {
-        "tela.log"
-    });
-    let log_file = OpenOptions::new()
+    let log_path = job_log(&c.data, id);
+    std::fs::create_dir_all(c.data.join("logs")).map_err(|e| RenderError::msg(e.to_string()))?;
+    let mut log_file = OpenOptions::new()
         .create(true)
-        .write(true)
-        .truncate(true)
-        .open(&log_path)
+        .append(true)
+        .open(log_path)
         .map_err(|e| RenderError::msg(e.to_string()))?;
+    writeln!(log_file, "Job {id} ({kind}) started at {}", now_secs())
+        .map_err(|e| RenderError::msg(e.to_string()))?;
+    let stage = create_stage()?;
     let log = Arc::new(Mutex::new(log_file));
     let ctx = RenderCtx {
         stage: &stage.0,
@@ -1872,6 +1957,7 @@ pub fn execute_entry(
         cancelled,
     };
 
+    let report = |event: Value| update(wrap_progress(event));
     let output: Result<PathBuf, RenderError> = if upscale_job {
         let from_input = request.get("from_input").map(truthy).unwrap_or(false);
         if let Value::Object(map) = &mut request {
@@ -1894,7 +1980,7 @@ pub fn execute_entry(
                 .unwrap_or("")
                 .to_string(),
         };
-        upscale::upscale_media(&req, &stage.0, &log, update, cancelled)
+        upscale::upscale_media(&req, &stage.0, &log, &report, cancelled)
     } else if kind == "extend" || kind == "dub" {
         let source_name = request.get("source").and_then(|v| v.as_str()).unwrap_or("");
         let source = c.outputs.join(source_name);
@@ -1904,7 +1990,6 @@ pub fn execute_entry(
             .unwrap_or("")
             .to_string();
         let seed = request.get("seed").and_then(|v| v.as_u64()).unwrap_or(0);
-        let report = |event: Value| update(wrap_progress(event));
         if kind == "extend" {
             let req = ExtendRequest {
                 source,
@@ -1940,7 +2025,6 @@ pub fn execute_entry(
             map.insert("inputs".into(), json!(c.uploads.to_string_lossy()));
         }
         let h3 = build_h3_request(&request)?;
-        let report = |event: Value| update(wrap_progress(event));
         render::render_h3(&h3, &ctx, Some(&report))
     };
     let path = output?;

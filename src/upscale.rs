@@ -94,6 +94,9 @@ fn emit(
 ) {
     let p = {
         let mut guard = state.lock().unwrap();
+        if guard.stage == "waiting_vram" && !exporting {
+            return;
+        }
         let p = round1(99.9_f64.min(guard.pct.max(percent)));
         guard.pct = p;
         p
@@ -322,6 +325,19 @@ pub fn upscale_media(
         let phase = ev.get("phase").and_then(|v| v.as_str()).unwrap_or("");
         let eta_sec = ev.get("eta_sec").and_then(|v| v.as_f64());
         match phase {
+            "waiting_vram" => {
+                state.lock().unwrap().stage = "waiting_vram";
+                report(ev);
+            }
+            "retrying_vram" => {
+                let mut s = state.lock().unwrap();
+                s.stage = "init";
+                s.t_start = Instant::now();
+                s.t_decode = None;
+                s.pct = 1.0;
+                drop(s);
+                report(ev);
+            }
             "loading" => {
                 let done = ev.get("step").and_then(|v| v.as_i64()).unwrap_or(0);
                 let total = ev.get("total").and_then(|v| v.as_i64()).unwrap_or(0);

@@ -4859,10 +4859,14 @@
       const loading = !result.exporting && !result.stopping && result.phase === "loading" && result.loading;
       const sampling = !result.exporting && !result.stopping && result.sampling;
       const upProg = !result.stopping && result.upscale_progress;
-      progressWrap.hidden = !loading && !sampling && !upProg;
+      const waiting = result.phase === "waiting_vram";
+      progressWrap.hidden = waiting || result.state === "queued" || (!loading && !sampling && !upProg);
       if (result.stopping) {
         setStageEta(null);
         updateStage("正在停止", "引擎结束当前计算后，队列会继续执行。");
+      } else if (waiting) {
+        setStageEta(null);
+        updateStage("等待显存", result.message);
       } else if (result.state === "queued") {
         setStageEta(null);
         updateStage(upscaling ? "等待高清放大" : "等待生成", "任务已进入本地引擎队列。");
@@ -5192,18 +5196,28 @@
         const card = list.children[index];
         const statusEl = card?.querySelector(".record-status");
         if (!statusEl) return;
-        const stage = record.stopping ? "正在停止" : record.state === "queued" ? "等待生成"
+        const waiting = !record.stopping && record.phase === "waiting_vram";
+        const queued = record.state === "queued";
+        const upscaling = record.settings?.upscale_source || record.settings?.frame_refine
+          || record.upscale_progress || record.phase === "upscaling";
+        const badge = card.querySelector(".card-badge.state-running");
+        if (badge) badge.textContent = record.stopping ? "正在停止" : waiting ? "等待显存"
+          : queued ? "排队中" : upscaling ? "放大中" : "生成中";
+        statusEl.title = waiting ? record.message : "";
+        const stage = record.stopping ? "正在停止" : waiting ? "显存不足，等待释放"
+          : queued ? (upscaling ? "等待高清放大" : "等待生成")
           : record.upscale_progress ? (record.upscale_progress.label || "正在高清放大")
           : record.exporting ? "正在保存"
-          : record.phase === "upscaling" ? "正在高清放大"
+          : upscaling ? "正在高清放大"
           : record.phase === "loading" ? "加载模型" : record.phase === "encoding" ? "编码提示词" : "正在生成";
         const started = record.started_at || record.created_at * 1000;
-        const pctText = !record.stopping && (
+        const progressing = !record.stopping && !waiting && !queued;
+        const pctText = progressing && (
           record.upscale_progress ? (Math.round(record.upscale_progress.percent * 10) / 10) + "%"
           : !record.exporting && record.sampling ? "采样 " + samplingPercent(record.sampling) + "%"
           : !record.exporting && record.phase === "loading" && record.loading ? record.loading.percent + "%" : ""
         );
-        const etaSec = !record.stopping
+        const etaSec = progressing
           ? (record.upscale_progress?.eta_sec
             ?? (!record.exporting ? (record.sampling?.eta_sec ?? (record.phase === "loading" ? record.loading?.eta_sec : null)) : null))
           : null;
@@ -5283,7 +5297,7 @@
         queueBusy = running + queued > 0;
         updateButton();
         const queueText = running + queued > 0
-          ? `本地队列运行中：正在生成 ${running} 条 · 排队等待 ${queued} 条`
+          ? `本地队列运行中：处理中 ${running} 条 · 排队等待 ${queued} 条`
           : `共 ${records.length} 条本地归档作品 · 暂无进行中的任务`;
         if (queueStatus.textContent !== queueText) queueStatus.textContent = queueText;
         banner.classList.toggle("active", running + queued > 0);
@@ -5400,7 +5414,6 @@
       if (record.state === "running" || record.state === "queued") {
         const stBadge = document.createElement("span");
         stBadge.className = "card-badge state-running";
-        stBadge.textContent = record.state === "running" ? "生成中" : "排队中";
         leftGroup.append(stBadge);
       } else if (record.state === "error") {
         const stBadge = document.createElement("span");
@@ -5442,7 +5455,12 @@
       progress.dataset.state = record.state || "";
       progress.hidden = Boolean(record.output_image || record.video);
       if (record.state === "cancelled") progress.textContent = "已取消 · 点击恢复参数";
-      if (record.state === "error") progress.textContent = "生成失败 · 点击重试";
+      if (record.state === "error") {
+        const reason = record.message?.includes("显存不足") ? "显存不足"
+          : record.message?.includes("系统内存不足") ? "系统内存不足" : "生成失败";
+        progress.textContent = reason + " · 点击重试";
+        progress.title = record.message || "生成失败";
+      }
 
       const meta = document.createElement("div");
       meta.className = "record-meta-line";

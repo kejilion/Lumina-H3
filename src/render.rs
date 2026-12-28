@@ -6,7 +6,7 @@ use crate::util::{round1, stem_lower, which};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -126,6 +126,24 @@ static DECODE_RE: LazyLock<Regex> =
 static HUD_SKIP_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"▀|░▒▓█|^\s*(?:vram|compute)\s+|^\s*→\s*render\.").unwrap());
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MemoryFault {
+    Gpu,
+    GpuPreflight,
+    Host,
+}
+
+// Match device diagnostics before progress filtering. Host/FFmpeg allocation errors are different.
+static GPU_OOM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)\b(?:cuda[_ ]?(?:error[_ ]?)?(?:out[_ ]of[_ ]memory|memory[_ ]?allocation)",
+        r"|(?:cublas|cudnn)_status_alloc_failed|vk_error_out_of_device_memory",
+        r"|(?:cuda|gpu|vram|cudamalloc|cumemalloc)\b.{0,100}\b(?:out of memory|oom|allocation failed)",
+        r"|(?:out of|insufficient|not enough|ran out of) +(?:(?:gpu|device|video|cuda) +memory|vram)",
+        r"|vram +(?:exhausted|insufficient))\b|显存不足"
+    )).unwrap()
+});
+
 fn bar_weight(ch: char) -> f64 {
     match ch {
         '█' => 1.0,
@@ -141,6 +159,7 @@ struct StreamParser<'a> {
     on_progress: &'a Progress<'a>,
     max_sample_pct: f64,
     in_sampling: bool,
+    memory_fault: Option<MemoryFault>,
     last_emit: Option<Instant>,
     last_key: Option<(Value, Value, Value, Value)>,
     load_start: Option<Instant>,
@@ -159,6 +178,7 @@ impl<'a> StreamParser<'a> {
             on_progress,
             max_sample_pct: 0.0,
             in_sampling: false,
+            memory_fault: None,
             last_emit: None,
             last_key: None,
             load_start: None,
@@ -248,6 +268,20 @@ impl<'a> StreamParser<'a> {
         if clean.is_empty() {
             return;
         }
+        if clean.contains("host RAM") && clean.contains("headroom is available") {
+            self.memory_fault = Some(MemoryFault::Host);
+            self.write_log(&clean);
+            return;
+        }
+        if GPU_OOM.is_match(&clean) {
+            self.memory_fault = Some(if clean.contains("[preflight]") {
+                MemoryFault::GpuPreflight
+            } else {
+                MemoryFault::Gpu
+            });
+            self.write_log(&clean);
+            return;
+        }
         if let Some(c) = LOADING_RE.captures(&clean)
             && !self.in_sampling
         {
@@ -328,7 +362,11 @@ fn split_segments(buffer: &mut String, out: &mut Vec<String>) {
     }
 }
 
-fn stream_output(mut pipe: impl Read, log: &Arc<Mutex<File>>, on_progress: &Progress<'_>) {
+fn stream_output(
+    mut pipe: impl Read,
+    log: &Arc<Mutex<File>>,
+    on_progress: &Progress<'_>,
+) -> Option<MemoryFault> {
     let mut parser = StreamParser::new(log, on_progress);
     let mut buf = String::new();
     let mut chunk = [0u8; 4096];
@@ -349,19 +387,71 @@ fn stream_output(mut pipe: impl Read, log: &Arc<Mutex<File>>, on_progress: &Prog
     if !buf.is_empty() {
         parser.handle_segment(&buf);
     }
+    // Sampling anywhere in this attempt rules out a safe preflight retry.
+    match parser.memory_fault {
+        Some(MemoryFault::GpuPreflight) if parser.in_sampling => Some(MemoryFault::Gpu),
+        fault => fault,
+    }
 }
 
-fn log_tail(log: &Arc<Mutex<File>>, max_bytes: u64) -> String {
-    let Ok(mut file) = log.lock() else {
-        return String::new();
-    };
-    let _ = file.flush();
-    let end = file.seek(SeekFrom::End(0)).unwrap_or(0);
-    let start = end.saturating_sub(max_bytes);
-    let _ = file.seek(SeekFrom::Start(start));
-    let mut data = Vec::new();
-    let _ = file.read_to_end(&mut data);
-    String::from_utf8_lossy(&data).to_ascii_lowercase()
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detect_device_errors_even_in_hud_or_before_a_long_tail() {
+        for line in [
+            "CUDA_ERROR_OUT_OF_MEMORY",
+            "cudaErrorMemoryAllocation",
+            "CUDA error: out of memory",
+            "not enough VRAM",
+            "CUBLAS_STATUS_ALLOC_FAILED",
+        ] {
+            assert!(GPU_OOM.is_match(line), "{line}");
+        }
+        for line in [
+            "CPU out of memory",
+            "CUDA unavailable",
+            "vram 4.8 GB",
+            "std::bad_alloc",
+        ] {
+            assert!(!GPU_OOM.is_match(line), "{line}");
+        }
+        let path = std::env::temp_dir().join(crate::util::uuid4_simple());
+        let log = Arc::new(Mutex::new(File::create_new(&path).unwrap()));
+        let output = format!(
+            "vram \x1b[31mCUDA_ERROR_OUT_OF_MEMORY\x1b[0m\r{}",
+            "trace\n".repeat(4000)
+        );
+        let parse = |s: &str| stream_output(s.as_bytes(), &log, &|_| {});
+        assert_eq!(parse(&output), Some(MemoryFault::Gpu));
+        assert_eq!(parse("invalid input\n"), None);
+        let preflight =
+            "tela: GPU 0 (RTX 4060) out of memory: 1.3 / 8.0 GiB free (6.4 GiB used) [preflight]";
+        assert_eq!(parse(preflight), Some(MemoryFault::GpuPreflight));
+        let step = "step 1/2 ████░░░░░░░░";
+        assert_eq!(
+            parse(&format!("{step}\r{preflight}")),
+            Some(MemoryFault::Gpu)
+        );
+        assert_eq!(
+            parse(&format!("{preflight}\r{step}")),
+            Some(MemoryFault::Gpu)
+        );
+        assert_eq!(
+            parse(
+                "tela: h3 decoded video frames: needs 1.64 GiB host RAM, but only 0.63 GiB headroom is available"
+            ),
+            Some(MemoryFault::Host)
+        );
+        drop(log);
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .starts_with("vram CUDA_ERROR_OUT_OF_MEMORY\n")
+        );
+        std::fs::remove_file(path).unwrap();
+    }
 }
 
 fn kill_child(child: &mut Child) {
@@ -379,6 +469,11 @@ fn kill_child(child: &mut Child) {
     let _ = child.wait();
 }
 
+enum RunStatus {
+    Complete,
+    VramBusy(i32),
+}
+
 pub fn run(
     command: &[String],
     log: &Arc<Mutex<File>>,
@@ -386,6 +481,45 @@ pub fn run(
     on_progress: Option<&Progress<'_>>,
     cancelled: &Cancelled<'_>,
 ) -> Result<(), RenderError> {
+    // Only Tela's explicit preflight rejection is safe to retry. Never replay a render.
+    let deadline = Instant::now() + Duration::from_secs(3600);
+    while let RunStatus::VramBusy(code) = run_once(command, log, env, on_progress, cancelled)? {
+        if let Some(report) = on_progress {
+            report(json!({"phase": "waiting_vram"}));
+        }
+        let retry_at = Instant::now() + Duration::from_secs(30);
+        if retry_at < deadline
+            && let Ok(mut writer) = log.lock()
+        {
+            let _ = writeln!(
+                writer,
+                "Tela preflight exited with code {code}. Retrying in 30 s."
+            );
+        }
+        while Instant::now() < retry_at.min(deadline) {
+            check_cancelled(cancelled)?;
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        check_cancelled(cancelled)?;
+        if Instant::now() >= deadline {
+            return Err(RenderError::msg(format!(
+                "GPU out of memory: Tela preflight timed out (exit code {code})."
+            )));
+        }
+        if let Some(report) = on_progress {
+            report(json!({"phase": "retrying_vram"}));
+        }
+    }
+    check_cancelled(cancelled)
+}
+
+fn run_once(
+    command: &[String],
+    log: &Arc<Mutex<File>>,
+    env: Option<&[(String, String)]>,
+    on_progress: Option<&Progress<'_>>,
+    cancelled: &Cancelled<'_>,
+) -> Result<RunStatus, RenderError> {
     check_cancelled(cancelled)?;
     let mut pipe_reader = None;
     // The Command owns any Stdio handles until dropped; scope it so the parent's
@@ -421,7 +555,7 @@ pub fn run(
         cmd.spawn().map_err(|e| RenderError::msg(e.to_string()))?
     };
 
-    let result: Result<(), RenderError> = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         let reader = match (pipe_reader.take(), on_progress) {
             (Some(pipe), Some(callback)) => {
                 Some(scope.spawn(move || stream_output(pipe, log, callback)))
@@ -449,32 +583,30 @@ pub fn run(
             // cancelled: Tela may have started FFmpeg children; kill the tree.
             kill_child(&mut child);
         }
-        if let Some(reader) = reader {
-            let _ = reader.join();
-        }
+        let fault = reader.and_then(|reader| reader.join().ok().flatten());
         if let Some(st) = status
             && !st.success()
         {
             let code = st.code().unwrap_or(-1);
             let program = Path::new(&command[0]);
-            let stem = stem_lower(program);
-            if stem == "tela" || stem == "wsl" {
-                let tail = log_tail(log, 16384);
-                if tail.contains("out of memory") || tail.contains("cuda_error_out_of_memory") {
-                    return Err(RenderError::msg("Tela GPU out of memory."));
-                }
-            }
             let name = program
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| command[0].clone());
-            return Err(RenderError::msg(format!("{name} exited with code {code}.")));
+            let reason = match (stem_lower(program).as_str(), fault) {
+                ("tela" | "wsl", Some(MemoryFault::GpuPreflight)) => {
+                    return Ok(RunStatus::VramBusy(code));
+                }
+                ("tela" | "wsl", Some(MemoryFault::Gpu)) => "GPU out of memory: ",
+                ("tela" | "wsl", Some(MemoryFault::Host)) => "Host RAM insufficient: ",
+                _ => "",
+            };
+            return Err(RenderError::msg(format!(
+                "{reason}{name} exited with code {code}."
+            )));
         }
-        Ok(())
-    });
-    result?;
-    check_cancelled(cancelled)?;
-    Ok(())
+        Ok(RunStatus::Complete)
+    })
 }
 
 fn dialogue_filter(
@@ -512,6 +644,11 @@ fn dialogue_filter(
     let run_result = run(&command, &meter, None, None, cancelled);
     let text = std::fs::read(&meter_path).unwrap_or_default();
     let _ = std::fs::remove_file(&meter_path);
+    if run_result.is_err()
+        && let Ok(mut file) = log.lock()
+    {
+        let _ = file.write_all(&text);
+    }
     run_result?;
     let text = String::from_utf8_lossy(&text).into_owned();
     let lufs_re = Regex::new(r"\bI:\s*(-?[\d.]+) LUFS").unwrap();
