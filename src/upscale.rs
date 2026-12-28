@@ -228,10 +228,10 @@ pub fn upscale_media(
     };
     let (checkpoint, vae) = if is_x2 { relayvsr_x2() } else { relayvsr_x4() };
 
-    let (orig_w, orig_h, original_frames, _original_rate) = if req.image {
+    let (orig_w, orig_h, original_frames, src_audio_codec) = if req.image {
         let dims =
             image::image_dimensions(&req.source).map_err(|e| RenderError::msg(e.to_string()))?;
-        (dims.0, dims.1, 0i64, None::<f64>)
+        (dims.0, dims.1, 0i64, None)
     } else {
         let probed =
             media::probe(&req.source).map_err(|_| RenderError::msg("无法读取原视频参数。"))?;
@@ -245,7 +245,12 @@ pub fn upscale_media(
         {
             frames = (duration * fps).round_ties_even().max(1.0) as i64;
         }
-        (video.width, video.height, frames, rate)
+        (
+            video.width,
+            video.height,
+            frames,
+            probed.audio.map(|a| a.codec),
+        )
     };
 
     let full_w = orig_w * native_scale;
@@ -296,12 +301,39 @@ pub fn upscale_media(
         as_posix(&vae)
     );
     let env = crate::render::tela_env(stage, &c.executable);
+    // Tela 0.5.26 can skip the penultimate frame on interleaved A/V input.
+    // Keep every video packet and remux the original audio only at export.
+    let video_only;
+    let input = if src_audio_codec.is_some() {
+        video_only = stage.join("video-only").with_extension(
+            req.source
+                .extension()
+                .unwrap_or_else(|| std::ffi::OsStr::new("mp4")),
+        );
+        let demux = [
+            "ffmpeg".into(),
+            "-v".into(),
+            "error".into(),
+            "-nostdin".into(),
+            "-i".into(),
+            req.source.to_string_lossy().into_owned(),
+            "-map".into(),
+            "0:v:0".into(),
+            "-c:v".into(),
+            "copy".into(),
+            video_only.to_string_lossy().into_owned(),
+        ];
+        run(&demux, log, None, None, cancelled)?;
+        &video_only
+    } else {
+        &req.source
+    };
     let mut command: Vec<String> = vec![
         c.executable.to_string_lossy().into_owned(),
         "render".into(),
         "--offline".into(),
         "-i".into(),
-        req.source.to_string_lossy().into_owned(),
+        input.to_string_lossy().into_owned(),
         "--preview".into(),
         "linear".into(),
         "--upscaler".into(),
@@ -578,10 +610,6 @@ pub fn upscale_media(
         true,
         None,
     );
-    let src_audio_codec = media::probe(&req.source)
-        .ok()
-        .and_then(|p| p.audio)
-        .map(|a| a.codec.to_ascii_lowercase());
     let rendered_probe =
         media::probe(&rendered).map_err(|_| RenderError::msg("无法读取输出视频参数。"))?;
     let video = rendered_probe
