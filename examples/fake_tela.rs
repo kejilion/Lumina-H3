@@ -87,6 +87,22 @@ fn main() {
                 resized.save(&output).map_err(|e| e.to_string())
             })()
         } else {
+            // The app must keep audio out of RelayVSR and restore it on export.
+            let audio = Command::new("ffprobe")
+                .args([
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "a",
+                    "-show_entries",
+                    "stream=index",
+                    "-of",
+                    "csv=p=0",
+                    &input,
+                ])
+                .output()
+                .unwrap();
+            assert!(audio.status.success() && audio.stdout.is_empty());
             let vf = format!("scale=iw*{scale}:ih*{scale}:flags=lanczos");
             match Command::new("ffmpeg")
                 .args([
@@ -105,10 +121,6 @@ fn main() {
                     "yuv420p",
                     "-map",
                     "0:v:0",
-                    "-map",
-                    "0:a?",
-                    "-c:a",
-                    "aac",
                     "-movflags",
                     "+faststart",
                     &output,
@@ -161,7 +173,7 @@ fn main() {
         &format!("{:.8}", frames as f64 / 24.0),
     ]);
     if with_audio {
-        cmd.args(["-map", "1:a:0", "-c:a", "aac", "-b:a", "128k"]);
+        cmd.args(["-map", "1:a:0", "-ac", "2", "-c:a", "aac", "-b:a", "128k"]);
     } else {
         cmd.arg("-an");
     }

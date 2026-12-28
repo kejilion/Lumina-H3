@@ -14,7 +14,7 @@ The studio and library screenshots and silent tour use original sample artwork.
 
 **Double-click the setup wizard and choose your models.** The ZIP includes the UI, Rust source and setup scripts. Setup builds `lumina.exe` locally with an existing Cargo installation or a private toolchain under `engine/rust/`. Allow several minutes and an internet connection for the first build. After setup, use the desktop shortcut or `launch.cmd`.
 
-The local server, director, render queue and library run in Rust. The director uses Windows curl to reach the provider you choose. The standalone model manager uses Python 3.13, provisioned automatically when you open its menu. The UI-only installation does not require Python.
+The local server, director, render queue, library and model manager run in Rust. Setup and tests require no Python installation. Full setup builds both `lumina.exe` and `lumina-models.exe`. After a UI-only installation, opening `models.cmd` builds the model manager on first use. The director uses Windows curl to reach the provider you choose.
 
 | Goal | Requirements | Choices |
 |---|---|---|
@@ -56,7 +56,7 @@ Open [作品库 (library)](http://127.0.0.1:8191/records) to follow progress. Cl
 
 | Symptom | What to do |
 |---|---|
-| Browser won't connect | Run `setup.cmd` and check that the build succeeded. Downloads need access to the Rust distribution site, crates.io, GitHub, Hugging Face and, for the model manager without an existing Python 3.13 installation, NuGet |
+| Browser won't connect | Run `setup.cmd` and check that the build succeeded. Depending on your selection, downloads may require access to the Rust distribution site, crates.io, GitHub and Hugging Face |
 | 待配置引擎与模型 (setup required) | Rerun full setup if you chose UI only. With Tela already installed, open `models.cmd`, choose `1` to reuse weights or `2` to download, then restart Lumina |
 | Generate is disabled | Without an input image, switch to 文生视频. The first example needs `short audio`. Multimodal references and videos from 16 seconds onward need `long` |
 | Only 静音 (mute) is available | Add `audio` through `models.cmd` and restart. If using an external directory, check for the audio VAE there |
@@ -199,17 +199,16 @@ Check the [status endpoint](http://127.0.0.1:8191/api/status) and the engine men
 
 ## Verification
 
-Use a Windows x64 Rust toolchain and Python 3.13 for development tests. The build has been tested with Rust 1.101.0 GNU.
+Use a Windows x64 Rust toolchain for development tests. The build has been tested with Rust 1.101.0 GNU.
 
 ```powershell
 cargo build --release --locked --bins --examples
-cargo test --locked
-py -3.13 -m unittest -v
+cargo test --release --locked --all-targets
 ```
 
 Offline tests exercise setup, cancellation, window plans for every duration from 2 to 120 seconds, model verification, download recovery, GPU budgets and archiving. Media tests use synthetic input and real FFmpeg processing. They skip when FFmpeg or FFprobe is missing.
 
-With the engine, all models and an idle GPU, install the optional test dependencies with `py -3.13 -m pip install -r requirements.txt` and run `py -3.13 gpu_check.py --run` to generate real media. It checks one image, an eight-second video with sound, a reference video, extension, dubbing, 2× upscaling and a 16-second long take. Outputs, logs and `results.json` are saved under a new `outputs/gpu-check-*/` folder. Review the images and listen to the clips separately.
+With the engine, all models and an idle GPU, run `cargo run --release --locked --example gpu_check -- --run` to generate real media. It checks one image, an eight-second video with sound, a reference video, extension, dubbing, 2× upscaling and a 16-second long take. Outputs, logs and `results.json` are saved under a new `outputs/gpu-check-*/` folder. Review the images and listen to the clips separately.
 
 ## Licenses
 

@@ -1,16 +1,19 @@
 [package]
 name = "lumina"
+default-run = "lumina"
 version = "1.0.0-rc.1+rust"
 license = "Apache-2.0"
 rust-version = "1.88"
 edition = "2024"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 tiny_http = "0.12"
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff"] }
 base64 = "0.22"
 regex = "1"
+sha2 = { version = "0.10.9", default-features = false }
 
 [profile.release]
 opt-level = 3

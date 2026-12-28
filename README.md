@@ -14,7 +14,7 @@
 
 **双击安装向导，按提示选择模型。** ZIP 内含 Rust 源码和前端。首次安装会联网下载依赖，在本机编译出 `lumina.exe`。安装器优先使用已有 Cargo，缺少时在 `engine/rust/` 准备独立工具链。首次编译需要几分钟，之后直接启动即可。
 
-创作台、AI 导演、作品库和生成队列均由 Rust 程序提供。AI 导演通过 Windows 自带的 curl 请求你指定的兼容接口。独立的模型管理工具沿用 Python 3.13，首次使用模型菜单时自动准备。只安装界面无需 Python。
+创作台、AI 导演、作品库、生成队列和模型管理器均使用 Rust，安装和测试无需 Python。完整安装会同时编译 `lumina.exe` 和 `lumina-models.exe`。仅安装界面后也可以双击 `models.cmd`，首次打开时会单独编译模型管理器。AI 导演通过 Windows 自带的 curl 请求你指定的兼容接口。
 
 | 你想做什么 | 需要准备什么 | 在哪里选 |
 |---|---|---|
@@ -56,7 +56,7 @@ N/A
 
 | 现象 | 怎么处理 |
 |---|---|
-| 浏览器无法连接 | 先运行 `setup.cmd`，确认编译成功。安装时需要访问 Rust 下载站、crates.io、GitHub 和 Hugging Face。模型工具缺少 Python 3.13 时还会访问 NuGet |
+| 浏览器无法连接 | 先运行 `setup.cmd`，确认编译成功。按所选组件检查 Rust 下载站、crates.io、GitHub 和 Hugging Face 的连接 |
 | 显示“待配置引擎与模型” | 只装了界面就重跑 `setup.cmd` 选完整安装。已有引擎就双击 `models.cmd`，选 `1` 引用模型或 `2` 补下载，然后重启工坊 |
 | “生成”不可点 | 没有图片时切到“文生视频”。短片需 `short`，多模态参考或 16 秒以上需 `long`。只装了 `long` 时要补 `short audio` 才能跑上面的有声示例 |
 | 只能静音 | 用 `models.cmd` 补装 `audio` 后重启。使用外部模型目录时，先确认该目录也有音频 VAE |
@@ -238,17 +238,16 @@ $env:LUMINA_PORT = '8192'
 
 ## 开发和验证
 
-使用 Windows x64 Rust 工具链和 Python 3.13 做开发测试。已在 Rust 1.101.0 GNU 工具链上验证构建。`src/main.rs` 是入口，`src/director.rs` 负责 AI 导演，`src/submit.rs` 与 `src/render.rs` 处理生成参数和媒体导出。
+使用 Windows x64 Rust 工具链做开发测试。已在 Rust 1.101.0 GNU 工具链上验证构建。`src/main.rs` 是工作台入口，`src/bin/lumina-models.rs` 是模型管理入口，`src/director.rs` 负责 AI 导演，`src/submit.rs` 与 `src/render.rs` 处理生成参数和媒体导出。
 
 ```powershell
 cargo build --release --locked --bins --examples
-cargo test --locked
-py -3.13 -m unittest -v
+cargo test --release --locked --all-targets
 ```
 
 离线测试覆盖 2–120 秒分窗、显存预算、模型校验与断点续传、安装、导演接口和任务取消。媒体测试用模拟引擎和真实 FFmpeg 检查转码、续写首帧和音画时长，需要能从 PATH 找到 FFmpeg 和 FFprobe。安装参数 `-TelaSource` 可指定已有的 Tela v0.5.26 目录，需包含 `bin/tela.exe`、`assets` 和许可文件。
 
-**可选真机测试**需要完成安装，备齐模型并确认 GPU 空闲。用开发环境执行 `py -3.13 -m pip install -r requirements.txt` 安装测试用的 PyAV 和 Pillow，然后执行 `py -3.13 gpu_check.py --run`。脚本使用隔离的 Rust 服务运行图片、8 秒有声短片、参考视频、续写、配音、2× 放大和 16 秒长镜头，检查尺寸、帧数和音轨。结果写入独立的 `outputs/gpu-check-*/results.json`，另存素材、日志和样片。媒体规格通过后仍需看片试听。
+**可选真机测试**需要完成安装，备齐模型并确认 GPU 空闲。执行 `cargo run --release --locked --example gpu_check -- --run`。测试在独立服务中依次生成图片、8 秒有声短片、参考视频、续写、配音、2× 放大和 16 秒长镜头，检查尺寸、帧数和音轨。结果写入独立的 `outputs/gpu-check-*/results.json`，另存素材、日志和样片。媒体规格通过后仍需看片试听。
 
 排查时先看[状态页](http://127.0.0.1:8191/api/status)和右上角引擎菜单，再检查 `data/app.log`、`data/tela.log` 或 `data/upscale.log`。就绪只表示至少一项功能的组件齐备。下载中断请重试，校验不符请核对模型版本。调整了端口时同步替换上述本地链接。
 

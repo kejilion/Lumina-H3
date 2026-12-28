@@ -11,17 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $engine = Join-Path $PSScriptRoot 'engine'
-$python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
-$env:PYTHONUTF8 = '1'
 $version = '0.5.26'
-
-function Test-Python313([string]$File, [string[]]$Options = @()) {
-    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return $false }
-    try {
-        & $File @Options -I -c 'import sys,venv;sys.exit(0 if sys.version_info[:2]==(3,13) and sys.maxsize>2**32 else 1)' 2>$null
-        return ($LASTEXITCODE -eq 0)
-    } catch { return $false }
-}
 
 function Get-LuminaHash([string]$Path) {
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -81,45 +71,23 @@ function Install-Archive([string]$Name, [string]$Url, [string]$Hash, [string]$Ma
     }
 }
 
-function Install-ModelTools {
-    if (-not (Test-Python313 $python)) {
-        if (Test-Path -LiteralPath '.venv') { throw 'Invalid .venv. Move it aside and rerun setup.cmd.' }
-        $opts = @()
-        $base = Join-Path $engine 'python\tools\python.exe'
-        if (-not (Test-Python313 $base)) {
-            $base = $null
-            foreach ($app in 'py.exe','python.exe') {
-                $cmd = Get-Command $app -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-                if (-not $cmd -or $cmd.Source -like '*\Microsoft\WindowsApps\*') { continue }
-                $opts = @()
-                if ($app -eq 'py.exe') { $opts = @('-3.13') }
-                if (Test-Python313 $cmd.Source $opts) {
-                    $base = $cmd.Source
-                    break
-                }
-            }
-        }
-        if (-not $base) {
-            $opts = @()
-            Install-Archive 'python' 'https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.17.nupkg' 'dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5' 'tools\python.exe'
-            $base = Join-Path $engine 'python\tools\python.exe'
-        }
-        Write-Host "Python 3.13 x64  $base"
-        & $base @opts -I -m venv --without-pip .venv
-        if ($LASTEXITCODE) { throw 'Could not create Python environment.' }
-    }
-}
-
-function Install-LuminaUI {
+function Install-LuminaTools {
+    $targets = if ($ModelToolsOnly) { 'lumina-models' } elseif ($UiOnly) { 'lumina' } else { 'lumina', 'lumina-models' }
+    $build = @('build', '--locked', '--release')
+    foreach ($name in $targets) { $build += @('--bin', $name) }
     # Build in the extracted project. The portable fallback never changes user PATH.
     $tools = Join-Path $engine 'rust'
     $rustup = Join-Path $tools 'rustup.exe'
     $toolchain = '1.101.0-x86_64-pc-windows-gnu'
     $env:CARGO_TARGET_DIR = Join-Path $PSScriptRoot 'target'
+    # MinGW ld can misread non-ASCII paths. Use the linker shipped with Rust for this build.
+    if ($PSScriptRoot -match '[^\x00-\x7F]' -and -not $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS) {
+        $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = '-C linker=rust-lld -C linker-flavor=ld.lld'
+    }
     $cargo = Get-Command cargo.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($cargo -and -not (Test-Path -LiteralPath $rustup)) {
         Write-Host "使用已有 Cargo。Building with $($cargo.Source)"
-        & $cargo.Source build --locked --release --bin lumina
+        & $cargo.Source @build
     } else {
         [void][IO.Directory]::CreateDirectory($tools)
         $env:RUSTUP_HOME = Join-Path $tools 'rustup'
@@ -139,10 +107,12 @@ function Install-LuminaUI {
             & $rustup toolchain install $toolchain --profile minimal --no-self-update
             if ($LASTEXITCODE) { throw 'Rust toolchain installation failed.' }
         }
-        & $rustup run $toolchain cargo build --locked --release --bin lumina
+        & $rustup run $toolchain cargo @build
     }
     if ($LASTEXITCODE) { throw 'Rust build failed. Check Cargo, the Windows toolchain and network access.' }
-    Copy-Item -LiteralPath 'target\release\lumina.exe' -Destination 'lumina.exe'
+    foreach ($name in $targets) {
+        Copy-Item -LiteralPath "target\release\$name.exe" -Destination "$name.exe"
+    }
 }
 
 function Install-LuminaMedia {
@@ -195,7 +165,7 @@ function Install-LuminaMedia {
 
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 required.' }
 if ($ModelToolsOnly) {
-    Install-ModelTools
+    Install-LuminaTools
     exit 0
 }
 Write-Host "Lumina H3  /  $PSScriptRoot"
@@ -215,12 +185,11 @@ if (-not $UiOnly) {
         }
     }
 }
-Install-LuminaUI
+Install-LuminaTools
 if (-not $UiOnly) {
     Install-LuminaMedia
     if (-not $NonInteractive) {
-        Install-ModelTools
-        & $python -X utf8 manage_models.py
+        & (Join-Path $PSScriptRoot 'lumina-models.exe')
         if ($LASTEXITCODE) { Write-Warning '模型未完全配置。Run models.cmd to continue later.' }
     }
 }
